@@ -1,16 +1,17 @@
-from pathlib import Path
-import numpy as np
-from copy import deepcopy
 from types import SimpleNamespace
-from Vehicle.Inverter.Configs.vesc_srinverter import vesc_srinverter
-from Vehicle.Motor.Configs.amk_dd5 import amk_dd5
+from copy import deepcopy
+
+import numpy as np
+
 from Vehicle.Battery.Configs.sr17 import sr17
+from Vehicle.Inverter.Configs.vescSrInverter import vesc_sr_inverter
+from Vehicle.Motor.Configs.amkDd5 import amk_dd5
 
-# motor on a dyno (speed held fixed) driven through the VESC inverter, in the pdf timestep order:
-# current request -> limits -> pi controller -> inverter voltage limit + phase voltages
-# -> rotor-frame vd/vq -> motor currents, torque, power -> inverter dc current -> battery
+# motor on a dyno (speed held fixed) driven through the VESC inverter, one control period at a time:
+# motor runs on last period's phase voltages -> inverter samples its currents, turns its power into dc current,
+# and sets the voltages for the next period -> battery. every channel is the average over one period
 
-DT_S = 5e-6    # motor electrical timestep, stretched to fill each control period (the current loop runs at 26 kHz)
+_MOTOR = amk_dd5()
 
 # current steps at a fixed speed: motoring, the firmware's full-pedal 76.3 A, then regen
 STEP_TEST = SimpleNamespace(
@@ -27,7 +28,7 @@ SATURATION_TEST = SimpleNamespace(
     name="voltage limit at 17000 rpm, 30% pack",
     speed_rpm=17000.0,
     duration_s=0.2,    # the filtered duty that field weakening follows takes a while to build up
-    current_steps=[(0.0, 0.0), (0.005, amk_dd5.find_iq_desired(amk_dd5.peakTorque_Nm))],
+    current_steps=[(0.0, 0.0), (0.005, _MOTOR.q_current_for_torque_A(_MOTOR.peak_torque_Nm))],
     initial_soc=0.3,
 )
 
@@ -63,60 +64,51 @@ def getRequest_A(scenario, time_s):
     return request_A
 
 def simulate(scenario):
-    inverter = deepcopy(vesc_srinverter)
-    motor = deepcopy(amk_dd5)
+    motor = amk_dd5()
+    inverter = vesc_sr_inverter(motor)
     battery = deepcopy(sr17)
+    battery.save_history = False
     battery.reset(initial_soc=scenario.initial_soc)
 
-    control_period_s = inverter.control_period_s
-    steps_per_control_period = round(control_period_s / DT_S)
-    dt_s = control_period_s / steps_per_control_period
+    period_s = inverter.control_period_s
     speed_radps = scenario.speed_rpm * 2 * np.pi / 60
-    time_s = np.arange(round(scenario.duration_s / dt_s)) * dt_s
-    num_steps = len(time_s)
+    motor.reset(speed_radps=speed_radps)
+    time_s = np.arange(round(scenario.duration_s / period_s)) * period_s
+    num_periods = len(time_s)
 
-    result = SimpleNamespace(name=scenario.name, speed_radps=speed_radps, time_s=time_s,
-                             steps_per_control_period=steps_per_control_period)
+    result = SimpleNamespace(name=scenario.name, speed_radps=speed_radps, time_s=time_s)
     for channel in ("torque_command_Nm", "torque_Nm", "iq_desired_A", "iq_A", "id_A", "vd_V", "vq_V",
                     "voltage_magnitude_V", "max_voltage_V", "mech_power_W", "motor_power_W",
-                    "dc_power_W", "dc_current_A", "integral_eq", "copper_loss_W"):
-        setattr(result, channel, np.zeros(num_steps))
-    result.saturated = np.zeros(num_steps, dtype=bool)
+                    "dc_power_W", "dc_current_A", "copper_loss_W"):
+        setattr(result, channel, np.zeros(num_periods))
+    result.saturated = np.zeros(num_periods, dtype=bool)
 
-    for step, t in enumerate(time_s):
-        motor.set_wm(speed_radps)    # dyno holds the speed
+    for period, t in enumerate(time_s):
         bus_voltage_V = battery.terminal_voltage_V
+        # the phase voltages the inverter is holding go onto the motor, which the dyno holds at speed
+        motor.step(phase_voltages_V=inverter.phase_voltages_V, speed_radps=speed_radps, dt_s=period_s)
+        inverter.step(current_request_A=getRequest_A(scenario, t),
+                      d_current_A=motor.average_d_current_A, q_current_A=motor.average_q_current_A,
+                      electrical_speed_radps=motor.electrical_speed_radps,
+                      electrical_angle_rad=motor.electrical_angle_rad,
+                      motor_power_W=motor.electrical_power_W, bus_voltage_V=bus_voltage_V, dt_s=period_s)
+        battery.update(inverter.dc_current_A, period_s)
 
-        # inverter's current controller runs once per control period
-        if step % steps_per_control_period == 0:
-            max_voltage_V = inverter.getMaxVoltage_V(bus_voltage_V)
-            inverter.updateCurrentControl(getRequest_A(scenario, t), motor, bus_voltage_V, control_period_s)
-
-        # the phase voltages the inverter is holding go onto the motor, which works out what its rotor sees
-        id_A, iq_A, Te, _, _, Pe = motor.update_from_phase_voltages(inverter.getPhaseVoltages_V(), dt_s, wm=speed_radps)
-        inverter.measureCurrents(id_A, iq_A)
-        vd_V, vq_V = motor.vd, motor.vq
-
-        # motor electrical power -> dc side -> battery
-        inverter.updatePower(Pe, bus_voltage_V)
-        battery.update(inverter.getDcCurrent_A(), dt_s)
-
-        result.torque_command_Nm[step] = inverter.getTorqueCommand_Nm()
-        result.torque_Nm[step] = Te
-        result.iq_desired_A[step] = inverter.getCurrentDesired_A()[1]
-        result.iq_A[step] = iq_A
-        result.id_A[step] = id_A
-        result.vd_V[step] = vd_V
-        result.vq_V[step] = vq_V
-        result.voltage_magnitude_V[step] = np.hypot(vd_V, vq_V)
-        result.max_voltage_V[step] = max_voltage_V
-        result.mech_power_W[step] = Te * speed_radps
-        result.motor_power_W[step] = Pe
-        result.copper_loss_W[step] = motor.P_copper
-        result.dc_power_W[step] = inverter.getDcPower_W()
-        result.dc_current_A[step] = inverter.getDcCurrent_A()
-        result.integral_eq[step] = inverter.q_current_controller.getIntegral()
-        result.saturated[step] = inverter.isVoltageSaturated()
+        result.torque_command_Nm[period] = inverter.torque_command_Nm
+        result.torque_Nm[period] = motor.torque_Nm
+        result.iq_desired_A[period] = inverter.q_current_target_A
+        result.iq_A[period] = motor.average_q_current_A
+        result.id_A[period] = motor.average_d_current_A
+        result.vd_V[period] = motor.average_d_voltage_V
+        result.vq_V[period] = motor.average_q_voltage_V
+        result.voltage_magnitude_V[period] = np.hypot(motor.average_d_voltage_V, motor.average_q_voltage_V)
+        result.max_voltage_V[period] = inverter.max_voltage_V(bus_voltage_V)
+        result.mech_power_W[period] = motor.torque_Nm * speed_radps
+        result.motor_power_W[period] = motor.electrical_power_W
+        result.copper_loss_W[period] = motor.copper_loss_W
+        result.dc_power_W[period] = inverter.dc_power_W
+        result.dc_current_A[period] = inverter.dc_current_A
+        result.saturated[period] = inverter.is_voltage_saturated
 
     return result
 
@@ -129,7 +121,7 @@ def getSettledWindows(scenario, result):
 # the motor's torque per amp), and the power balances
 def checkCurrentSteps(result):
     assert not result.saturated.any(), "should stay under the voltage limit"
-    Nm_per_A = 1 / amk_dd5.find_iq_desired(1.0)
+    Nm_per_A = 1 / _MOTOR.q_current_for_torque_A(1.0)
 
     for window in getSettledWindows(STEP_TEST, result):
         command_A = result.iq_desired_A[window][-1]
@@ -153,7 +145,7 @@ def checkCurrentSteps(result):
               f"motor {motor_power_W / 1000:6.2f} kW = shaft + copper {balance_W / 1000:6.2f} kW, dc {dc_current_A:+6.2f} A")
 
     max_id_A = np.max(np.abs(result.id_A))
-    print(f"largest id kick during the steps: {max_id_A:.2f} A")
+    print(f"largest id kick during the steps (period average): {max_id_A:.2f} A")
 
 def checkVoltageLimit(result):
     window = getSettledWindows(SATURATION_TEST, result)[-1]
@@ -163,13 +155,10 @@ def checkVoltageLimit(result):
     # the motor never sees more voltage than the inverter can make
     assert np.all(result.voltage_magnitude_V <= result.max_voltage_V * (1 + 1e-9))
 
-    # torque falls short of what the request would make, but stays steady
-    # (steady per control period, the rotor turns 25 deg per period here so there's ripple inside each one)
-    assert torque_Nm < amk_dd5.peakTorque_Nm
-    torque_in_window_Nm = result.torque_Nm[window]
-    whole_periods = len(torque_in_window_Nm) // result.steps_per_control_period * result.steps_per_control_period
-    period_torque_Nm = torque_in_window_Nm[:whole_periods].reshape(-1, result.steps_per_control_period).mean(axis=1)
-    assert np.std(period_torque_Nm) < 0.01 * torque_Nm
+    # torque falls short of what the request would make, but stays steady from one period to the next
+    # (the rotor turns 25 deg per period here, so there's ripple inside each one; the channels are period averages)
+    assert torque_Nm < _MOTOR.peak_torque_Nm
+    assert np.std(result.torque_Nm[window]) < 0.01 * torque_Nm
 
     # field weakening is pushing id negative to get torque out of the voltage that's left
     id_A = np.mean(result.id_A[window])

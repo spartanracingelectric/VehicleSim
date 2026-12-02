@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 import numpy as np
 from types import SimpleNamespace
-from Vehicle.Inverter.InverterConfig import InverterConfig
+from Vehicle.Inverter.inverter import Inverter
 from Data.plot import plotPwm
 
 # run: python examples/pwm.py (or python -m examples.pwm from the repo root)
@@ -39,7 +39,7 @@ def main():
     )
 
 def simulate():
-    inverter = InverterConfig(f_zv_Hz=2 * SWITCHING_FREQUENCY_HZ)    # center-aligned: switches at f_zv / 2
+    inverter = Inverter(zero_vector_frequency_Hz=2 * SWITCHING_FREQUENCY_HZ)    # center-aligned: switches at half of it
     dt_s = inverter.switching_period_s / STEPS_PER_SWITCHING_PERIOD
     num_periods = round(NUM_ELECTRICAL_CYCLES * SWITCHING_FREQUENCY_HZ / ELECTRICAL_FREQUENCY_HZ)
     num_steps = num_periods * STEPS_PER_SWITCHING_PERIOD
@@ -64,23 +64,23 @@ def simulate():
         # duty cycles get updated once per switching period, like the real controller
         if step % STEPS_PER_SWITCHING_PERIOD == 0:
             theta_e_rad = 2 * np.pi * ELECTRICAL_FREQUENCY_HZ * t
-            inverter.updateVoltage(0.0, VOLTAGE_COMMAND_V, theta_e_rad, BUS_VOLTAGE_V)
+            inverter.modulate(d_voltage_V=0.0, q_voltage_V=VOLTAGE_COMMAND_V, electrical_angle_rad=theta_e_rad,
+                              bus_voltage_V=BUS_VOLTAGE_V)
 
-        inverter.updateSwitching(t, switched_currents_A)
+        inverter.switch(time_s=t, bus_voltage_V=BUS_VOLTAGE_V, phase_currents_A=switched_currents_A)
 
-        upper, lower = inverter.getGateCommands()
-        assert np.all(upper + lower == 1), "upper and lower igbt on together"
+        assert np.all(inverter.gate_states + inverter.lower_gate_states == 1), "upper and lower igbt on together"
 
-        result.carrier[step] = inverter.getCarrier(t)
-        result.duty_cycles[step] = inverter.getDutyCycles()
-        result.switched_voltages_V[step] = inverter.getSwitchedVoltages_V()
-        result.average_voltages_V[step] = inverter.getPhaseVoltages_V()
+        result.carrier[step] = inverter.carrier(t)
+        result.duty_cycles[step] = inverter.duty_cycles
+        result.switched_voltages_V[step] = inverter.switched_voltages_V
+        result.average_voltages_V[step] = inverter.phase_voltages_V
         result.phase_currents_A[step] = switched_currents_A
         result.average_currents_A[step] = average_currents_A
-        result.dc_current_A[step] = inverter.getDcCurrent_A()
+        result.dc_current_A[step] = inverter.switched_dc_current_A
 
-        switched_currents_A = stepLoad(switched_currents_A, inverter.getSwitchedVoltages_V(), dt_s)
-        average_currents_A = stepLoad(average_currents_A, inverter.getPhaseVoltages_V(), dt_s)
+        switched_currents_A = stepLoad(switched_currents_A, inverter.switched_voltages_V, dt_s)
+        average_currents_A = stepLoad(average_currents_A, inverter.phase_voltages_V, dt_s)
 
     # battery current averaged over each switching period
     period_dc_current_A = result.dc_current_A.reshape(num_periods, STEPS_PER_SWITCHING_PERIOD).mean(axis=1)

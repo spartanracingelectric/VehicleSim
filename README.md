@@ -59,6 +59,7 @@ python -m examples.motor_inverter
 python -m examples.skidpad
 ```
 
-See [model assumptions and interface](docs/model_baseline.md),
+See [code conventions](docs/conventions.md) before adding or changing a part,
+and [model assumptions and interface](docs/model_baseline.md),
 [layout migration](docs/repository_layout.md), and
 [exact model source commits](docs/model_sources.json).

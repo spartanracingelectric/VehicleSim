@@ -55,7 +55,7 @@ def runScenario(scenario):
     result.record_every = record_every
     result.end_time_s = result.time_s[-1] + control_period_s
     result.num_motors = vehicle.num_motors
-    result.peak_torque_Nm = vehicle.motors[0].peakTorque_Nm    # all 4 are the same motor
+    result.peak_torque_Nm = vehicle.motors[0].peak_torque_Nm    # all 4 are the same motor
     result.current_limit_A = max(max(i.current_max_A, -i.current_min_A) for i in vehicle.inverters)
     result.max_current_request_A = vehicle.vcu.max_current_request_A
     result.vcu_loop_period_s = vehicle.vcu.loop_period_s
@@ -92,9 +92,9 @@ def readCar(vehicle, tick, time_s, apps_percent, bps_percent=0.0):
         "front_slip_ratio": vehicle.chassis.getFrontSlipRatio(),
         "rear_slip_ratio": vehicle.chassis.getRearSlipRatio(),
         "current_request_A": vehicle.vcu.getCurrentRequest_A(),
-        "motor_current_A": max(float(np.hypot(m.id, m.iq)) for m in vehicle.motors),
+        "motor_current_A": max(float(np.hypot(m.d_current_A, m.q_current_A)) for m in vehicle.motors),
         # per motor, averaged over the 4 (they all get the same request for now)
-        "torque_command_Nm": float(np.mean([inverter.getTorqueCommand_Nm() for inverter in vehicle.inverters])),
+        "torque_command_Nm": float(np.mean([inverter.torque_command_Nm for inverter in vehicle.inverters])),
         "torque_feedback_Nm": float(np.mean(vehicle.getTorqueFeedback_Nm())),
         "speed_mps": vehicle.chassis.getSpeed_mps(),
         "distance_m": vehicle.chassis.getDistance_m(),
@@ -105,9 +105,9 @@ def readCar(vehicle, tick, time_s, apps_percent, bps_percent=0.0):
         "min_cell_voltage_mV": vehicle.bms.min_voltage_mV,
         "soc": vehicle.battery.soc,
         "pack_temp_C": vehicle.battery.temp_C,
-        "motor_temp_C": max(m.getWindingTemp_C() for m in vehicle.motors),
-        "motor_temperatures_C": [m.getWindingTemp_C() for m in vehicle.motors],
-        "motor_currents_A": [float(m.iq) for m in vehicle.motors],
+        "motor_temp_C": max(m.winding_temp_C for m in vehicle.motors),
+        "motor_temperatures_C": [m.winding_temp_C for m in vehicle.motors],
+        "motor_currents_A": [float(m.q_current_A) for m in vehicle.motors],
         "motor_torques_Nm": list(vehicle.getTorqueFeedback_Nm()),
         "inverter_dc_currents_A": vehicle.getInverterDcCurrents_A(),
         "current_commands_A": list(vehicle.last_current_request_A),
@@ -115,7 +115,7 @@ def readCar(vehicle, tick, time_s, apps_percent, bps_percent=0.0):
         "power_threshold_kW": vehicle.bms.max_power_threshold_kW,
         "overpower": vehicle.bms.has_overpower_fault(),
         "shutdown": vehicle.bms.isShutdown(),
-        "voltage_saturated": any(inverter.isVoltageSaturated() for inverter in vehicle.inverters),
+        "voltage_saturated": any(inverter.is_voltage_saturated for inverter in vehicle.inverters),
         "traction_limited": vehicle.chassis.isTractionLimited(),
         "steering_angle_rad": vehicle.chassis.steering_angle_rad,
         "lateral_velocity_mps": vehicle.chassis.lateral_velocity_mps,

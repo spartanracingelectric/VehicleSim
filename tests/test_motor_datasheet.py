@@ -1,11 +1,8 @@
-import sys
-from pathlib import Path
 import numpy as np
-from copy import deepcopy
-from Vehicle.Inverter.Configs.vesc_srinverter import vesc_srinverter
-from Vehicle.Motor.Configs.amk_dd5 import amk_dd5
+from Vehicle.Inverter.Configs.vescSrInverter import vesc_sr_inverter
+from Vehicle.Motor.Configs.amkDd5 import amk_dd5
 
-# run: python tests/test_motor_datasheet.py (or python -m tests.test_motor_datasheet from the repo root)
+# run: python -m tests.test_motor_datasheet from the repo root
 # motor + the VESC inverter at fixed speeds on a fixed dc voltage, the current for full torque requested,
 # against the curves on Vehicle/Motor/Configs/amk_motor_datasheet.pdf (those are with AMK's own inverter).
 # the VESC holds a current, not a torque, and starts field weakening early (from 80 % of max duty), so the
@@ -24,13 +21,15 @@ RAMP_FROM_RPM = 10000   # the dyno spins up to each speed over RAMP_S like the c
 RAMP_S = 0.2            # past ~18000 rpm at 500 V the back-emf is over what the bus can make, and from a cold start
                         # the currents run away before the duty-following field weakening has built up
 AVERAGE_S = 0.02
+SUBSTEPS_PER_PERIOD = 20    # finer than the car's 8: the rotor turns up to 30 deg per period at 20000 rpm
 
 def main():
-    inverter = vesc_srinverter
-    fade_start_rpm = inverter.erpm_start * inverter.max_erpm / (amk_dd5.Np / 2)
-    max_rpm = inverter.max_erpm / (amk_dd5.Np / 2)
+    motor = amk_dd5()
+    inverter = vesc_sr_inverter(motor)
+    fade_start_rpm = inverter.erpm_start_fraction * inverter.max_erpm / motor.pole_pairs
+    max_rpm = inverter.max_erpm / motor.pole_pairs
     # where the faded current limit drops under the request
-    request_A = amk_dd5.find_iq_desired(amk_dd5.peakTorque_Nm)
+    request_A = motor.q_current_for_torque_A(motor.peak_torque_Nm)
     cut_rpm = fade_start_rpm + (1 - request_A / inverter.current_max_A) * (max_rpm - fade_start_rpm)
     for bus_voltage_V, points in DATASHEET.items():
         print(f"--- {bus_voltage_V} V ---")
@@ -50,26 +49,27 @@ def main():
     print(f"All datasheet checks passed (the fade cuts the {request_A:.1f} A request from {cut_rpm:.0f} rpm)")
 
 # average torque at a speed and dc voltage with the current for full torque requested, once it's settled there
-def maxTorque_Nm(bus_voltage_V, speed_rpm, steps_per_period=20):
-    inverter = deepcopy(vesc_srinverter)
-    motor = deepcopy(amk_dd5)
+def maxTorque_Nm(bus_voltage_V, speed_rpm):
+    probe = amk_dd5()
+    period_s = vesc_sr_inverter(probe).control_period_s
+    motor = amk_dd5(max_substep_s=period_s / SUBSTEPS_PER_PERIOD)
+    inverter = vesc_sr_inverter(motor)
+    request_A = motor.q_current_for_torque_A(motor.peak_torque_Nm)
 
-    control_period_s = inverter.control_period_s
-    dt_s = control_period_s / steps_per_period
-    num_periods = round(SETTLE_S / control_period_s)
-    average_from = num_periods - round(AVERAGE_S / control_period_s)
-
+    num_periods = round(SETTLE_S / period_s)
+    average_from = num_periods - round(AVERAGE_S / period_s)
     torques_Nm = []
     for period in range(num_periods):
-        ramp = min(period * control_period_s / RAMP_S, 1.0)
+        ramp = min(period * period_s / RAMP_S, 1.0)
         speed_radps = (RAMP_FROM_RPM + ramp * (speed_rpm - RAMP_FROM_RPM)) * 2 * np.pi / 60
-        motor.set_wm(speed_radps)
-        inverter.updateCurrentControl(motor.find_iq_desired(motor.peakTorque_Nm), motor, bus_voltage_V, control_period_s)
-        for _ in range(steps_per_period):
-            motor.update_from_phase_voltages(inverter.getPhaseVoltages_V(), dt_s, wm=speed_radps)
-            inverter.measureCurrents(motor.id, motor.iq)
-            if period >= average_from:
-                torques_Nm.append(motor.Te)
+        motor.step(phase_voltages_V=inverter.phase_voltages_V, speed_radps=speed_radps, dt_s=period_s)
+        inverter.step(current_request_A=request_A,
+                      d_current_A=motor.average_d_current_A, q_current_A=motor.average_q_current_A,
+                      electrical_speed_radps=motor.electrical_speed_radps,
+                      electrical_angle_rad=motor.electrical_angle_rad,
+                      motor_power_W=motor.electrical_power_W, bus_voltage_V=bus_voltage_V, dt_s=period_s)
+        if period >= average_from:
+            torques_Nm.append(motor.torque_Nm)
     return float(np.mean(torques_Nm))
 
 if __name__ == "__main__":

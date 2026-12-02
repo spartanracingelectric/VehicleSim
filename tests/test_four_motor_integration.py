@@ -12,10 +12,10 @@ def test_each_motor_tracks_its_own_peak_current_and_pack_sums_dc_currents():
     car.battery.save_history = False
     request = [10, 20, 30, 40]
     car.advance(.02, current_request_A=request)
-    assert [m.iq for m in car.motors] == pytest.approx(request, abs=.5)
+    assert [m.q_current_A for m in car.motors] == pytest.approx(request, abs=.5)
     assert car.last_current_request_A == request
     assert car.battery.current_A == pytest.approx(sum(car.getInverterDcCurrents_A()))
-    assert car.motors[3].getWindingTemp_C() > car.motors[0].getWindingTemp_C()
+    assert car.motors[3].winding_temp_C > car.motors[0].winding_temp_C
     assert all(t > 0 for t in car.getTorqueFeedback_Nm())
 
 
@@ -31,7 +31,7 @@ def test_signed_corner_currents_are_preserved():
     car = deepcopy(SR18)
     car.chassis.speed_mps = 10
     car.advance(.02, current_request_A=[-10, 10, -20, 20])
-    assert [m.iq for m in car.motors] == pytest.approx([-10, 10, -20, 20], abs=1)
+    assert [m.q_current_A for m in car.motors] == pytest.approx([-10, 10, -20, 20], abs=1)
     assert car.getTorqueFeedback_Nm()[0] < 0 < car.getTorqueFeedback_Nm()[1]
 
 

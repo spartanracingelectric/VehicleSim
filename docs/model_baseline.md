@@ -18,7 +18,9 @@ id=0 before inverter limits; field weakening can change the resulting torque.
 Setting current and torque requests simultaneously is rejected.
 
 The default inverter current loop runs at 26 kHz. A 10 ms VCU tick contains
-260 inverter periods; motor substeps fill those periods exactly. The stand-in
+260 inverter periods; motor substeps fill those periods exactly. Each inverter
+samples a period's currents at its end and sets the next period's voltages, so a
+command reaches the motor one period (38 µs) later, as on the VESC. The stand-in
 pedal controller is bypassed when external commands are supplied.
 
 The longitudinal chassis still averages motor torques and uses a common motor
@@ -38,7 +40,7 @@ An external controller adapter and electrical-to-planar coupling remain open.
 
 ## Selected implementations
 
-- Electrical car: `Vehicle.Tire.TireConfig` Dugoff tire and `vesc_srinverter`.
+- Electrical car: `Vehicle.Tire.TireConfig` Dugoff tire and `vesc_sr_inverter`.
 - Planar car: explicitly selected R20 Pacejka tire and planar chassis.
 - Steering: one implementation in `Vehicle.Steering.SteeringConfig`; the older
   chassis import is only a compatibility alias.

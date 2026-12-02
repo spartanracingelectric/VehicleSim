@@ -33,7 +33,7 @@ models remain available by explicit selection, not accidental directory order.
 | `Vehicle/Tire/TireConfig2.py` | `research/legacy/dugoff_original.py` |
 | `Vehicle/Motor/Configs/emrax_228.py` | `research/legacy/emrax_placeholder.py` |
 | `Functions/ODEsolver.py` comment-only placeholder | `research/legacy/ODEsolver.py` |
-| `Vehicle/Inverter/Configs/inverter1.py` alias | `research/legacy/inverter_alias.py`; use `vesc_srinverter` directly |
+| `Vehicle/Inverter/Configs/inverter1.py` alias | `research/legacy/inverter_alias.py`; use `vesc_sr_inverter(motor)` directly |
 | Root writeups and previous validation summary | `docs/history/` |
 | `pytest.ini` | `[tool.pytest.ini_options]` in `pyproject.toml` |
 

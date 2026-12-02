@@ -8,17 +8,18 @@ class VehicleConfig:
     def __init__(self, vehicle_mass_kg, axel, battery, bms, brake, chassis, driver, inverters, motors, tire,
                  vcu=None, num_motors=4, gear_ratio=1.0):
         self.vehicle_mass_kg = vehicle_mass_kg
-        self.axel = axel
+        # self.axel = axel
         self.battery = battery
         self.bms = bms
         self.brake = brake
         self.chassis = chassis
-        self.driver = driver
+        # self.driver = driver
         self.inverters = list(inverters)
         self.motors = list(motors) # gets 4 motors: front left, front right, rear left, rear right
         self.tire = tire
         self.vcu = vcu
         self.num_motors = num_motors
+        
         if len(self.motors) != num_motors or len(self.inverters) != num_motors:
             raise ValueError(f"Need one motor and one inverter per motor: num_motors={num_motors}, "
                              f"got {len(self.motors)} motors and {len(self.inverters)} inverters")
@@ -30,19 +31,19 @@ class VehicleConfig:
         # temporary here because we're missing other models
         self.gear_ratio = gear_ratio
 
-        # per motor, averaged over the motor's small steps in one update. everything else lives in its own part:
-        # vcu.current_request_A, inverter.torque_command_Nm, battery.current_A, battery.terminal_power_W,
-        # chassis.speed_mps
+        # what this car told each inverter last period (A peak). everything else lives on the part that makes it:
+        # motor.torque_Nm, motor.copper_loss_W, inverter.dc_current_A, inverter.torque_command_Nm,
+        # vcu.current_request_A, battery.current_A, chassis.speed_mps
         # torque request / command / feedback line up with the log's MCM Torque Command / Commanded Torque / Torque Feedback
-        self.torque_feedback_Nm: list[float] = [0.0] * self.num_motors   # what the motor actually made (its Te)
-        self.average_copper_loss_W: list[float] = [0.0] * self.num_motors
-        self.average_dc_current_A = [0.0] * self.num_motors
         self.last_current_request_A = [0.0] * self.num_motors
 
     # One update = one inverter current-control period:
     #   pedal -> vcu (runs its own 10 ms loop, holds the request in between)
-    #   -> inverter (VESC current limits, field weakening, current control)
-    #   -> motor (small electrical steps) -> inverter dc current -> battery -> bms reads the pack
+    #   -> each motor runs on the phase voltages its inverter set last period (in small electrical steps)
+    #   -> each inverter samples that period's currents, turns its motor's power into dc current, and works out
+    #      the voltages for next period (VESC current limits, field weakening, current control), so a request
+    #      reaches the motor one period later, like the real VESC
+    #   -> battery takes every inverter's dc current -> bms reads the pack
     #   -> chassis: motor torque through the gearbox spins the wheels, the brakes (brake pedal, BPS %) hold them back,
     #      the tires push the car. the wheels' speed sets the motor speed for next time
     #
@@ -52,12 +53,12 @@ class VehicleConfig:
     # Scalars broadcast to all motors; sequences use FL, FR, RL, RR order.
     # Current requests are A peak at the motor, not battery current or RMS.
     #
-    # dt_s is the motor's electrical timestep inside the period.
     # torque_request_Nm or current_request_A (per motor) skip the car's own vcu, for when something else decides,
     # e.g. the real VCU firmware in a SIL test (the stand-in VCU isn't updated):
     #   torque_request_Nm: converted to current at id=0 (convenience API)
-    #   current_request_A: the inverters are told a current (A peak, like a VESC's set-current), see InverterConfig
-    def update(self, apps_percent=0.0, dt_s=5e-6, torque_request_Nm=None, current_request_A=None, *, bps_percent=0.0,
+    #   current_request_A: the inverters are told a current (A peak, like a VESC's set-current), see Inverter
+    # (the motor's electrical substep is the motor's own max_substep_s)
+    def update(self, apps_percent=0.0, torque_request_Nm=None, current_request_A=None, *, bps_percent=0.0,
                steering_angle_rad=0.0):
         control_period_s = self.getControlPeriod_s()
         if torque_request_Nm is not None and current_request_A is not None:
@@ -71,10 +72,8 @@ class VehicleConfig:
         motor_speed_radps = self.getMotorSpeed_radps()
 
         # a bms shutdown from an earlier period keeps the contactors open
-        if self.bms.isShutdown():
-            self.updateContactorsOpen(motor_speed_radps)
-        else:
-            self.updateDriving(torques, motor_speed_radps, dt_s, currents)
+        self.updateDrives(motor_speed_radps, contactors_closed=not self.bms.isShutdown(),
+                          torque_request_Nm=torques, current_request_A=currents)
 
         # bms reads the pack once per its own sample period (bms.sample_period_s, 50 ms), not every tick:
         # voltage/temperature faults latch a shutdown, overpower is only flagged
@@ -98,59 +97,27 @@ class VehicleConfig:
                         bps_percent=bps_percent, steering_angle_rad=steering_angle_rad)
         return self.torque_feedback_Nm
 
-    def updateDriving(self, torque_request_Nm, motor_speed_radps, dt_s, current_request_A=None):
+    # every corner for one control period, then the battery with all the inverters' dc current.
+    # contactors open: no dc bus, so the inverters stop switching and the motors just spin with the car
+    def updateDrives(self, motor_speed_radps, contactors_closed, torque_request_Nm=None, current_request_A=None):
         control_period_s = self.getControlPeriod_s()
-        steps_per_control_period = round(control_period_s / dt_s)
-        if steps_per_control_period < 1:
-            raise ValueError("Motor timestep must be shorter than the inverter switching period")
-        # The motor substeps must fill the 26 kHz VESC control period exactly.
-        dt_s = control_period_s / steps_per_control_period
+        bus_voltage_V = self.battery.terminal_voltage_V if contactors_closed else 0.0
 
-        bus_voltage_V = self.battery.terminal_voltage_V
-        pack_current_A = 0.0
-
-        for i in range(self.num_motors):
-            self.motors[i].set_wm(motor_speed_radps)
+        for i, (motor, inverter) in enumerate(zip(self.motors, self.inverters)):
             request_A = (current_request_A[i] if current_request_A is not None else
-                         self.motors[i].find_iq_desired(torque_request_Nm[i]))
+                         motor.q_current_for_torque_A(torque_request_Nm[i]))
             self.last_current_request_A[i] = request_A
-            self.inverters[i].updateCurrentControl(request_A, self.motors[i], bus_voltage_V, control_period_s)
 
-            # motor runs in small steps while the inverter holds its voltages for the period
+            # the car sets the motor's speed (through the wheels and gearbox)
+            motor.step(phase_voltages_V=inverter.phase_voltages_V if contactors_closed else None,
+                       speed_radps=motor_speed_radps, dt_s=control_period_s)
+            inverter.step(current_request_A=request_A,
+                          d_current_A=motor.average_d_current_A, q_current_A=motor.average_q_current_A,
+                          electrical_speed_radps=motor.electrical_speed_radps,
+                          electrical_angle_rad=motor.electrical_angle_rad,
+                          motor_power_W=motor.electrical_power_W, bus_voltage_V=bus_voltage_V, dt_s=control_period_s)
 
-            torque_sum_Nm = 0.0
-            copper_loss_sum_W = 0.0
-            dc_current_sum_A = 0.0
-
-            for _ in range(steps_per_control_period):
-                # the car sets the motor's speed (through the wheels and gearbox)
-                _, _, Te, _, _, Pe = self.motors[i].update_from_phase_voltages(self.inverters[i].getPhaseVoltages_V(), dt_s, wm=motor_speed_radps)
-                self.inverters[i].measureCurrents(self.motors[i].id, self.motors[i].iq)
-                self.inverters[i].updatePower(Pe, bus_voltage_V)
-
-                torque_sum_Nm += Te
-                copper_loss_sum_W += self.motors[i].P_copper
-                dc_current_sum_A += self.inverters[i].getDcCurrent_A()
-
-            self.torque_feedback_Nm[i] = torque_sum_Nm / steps_per_control_period
-            self.average_copper_loss_W[i] = copper_loss_sum_W / steps_per_control_period
-            self.average_dc_current_A[i] = dc_current_sum_A / steps_per_control_period
-
-            # the battery sees every inverter's dc current, averaged over the period
-            pack_current_A += dc_current_sum_A / steps_per_control_period
-        self.battery.update(pack_current_A, control_period_s)
-
-    # contactors open: no dc bus, so the inverters can't drive any current and the motors just spin with the car
-    def updateContactorsOpen(self, motor_speed_radps):
-        control_period_s = self.getControlPeriod_s()
-        for i in range(self.num_motors):
-            self.motors[i].turnOff(control_period_s, wm=motor_speed_radps)
-            self.inverters[i].turnOff()
-
-            self.torque_feedback_Nm[i] = 0.0
-            self.average_copper_loss_W[i] = 0.0
-            self.average_dc_current_A[i] = 0.0
-        self.battery.update(0.0, control_period_s)
+        self.battery.update(sum(inverter.dc_current_A for inverter in self.inverters), control_period_s)
 
     # motor torque through the gearbox, per wheel. every wheel is driven, the motors are shared out evenly
     # (4 hub motors: one each). the tires turn it into force in the chassis
@@ -162,7 +129,7 @@ class VehicleConfig:
 
     # the motors' rotors spin gear_ratio times faster than the wheel, so each one adds Jm * gear_ratio^2 at the wheel
     def getDrivelineInertia_kgm2(self):
-        return sum(motor.Jm for motor in self.motors) * self.gear_ratio ** 2 / self.getWheelCount()
+        return sum(motor.rotor_inertia_kgm2 for motor in self.motors) * self.gear_ratio ** 2 / self.getWheelCount()
 
     def getWheelCount(self):
         return 2 * self.chassis.wheels_per_axle
@@ -189,13 +156,13 @@ class VehicleConfig:
             raise ValueError(f"Expected {self.num_motors} finite per-motor commands in FL, FR, RL, RR order")
         return requests
 
-    # what each motor actually made: its Te, averaged over the update. a list, one per motor
+    # what each motor actually made over the last update (its torque_Nm). a new list, one per motor
+    @property
+    def torque_feedback_Nm(self):
+        return [motor.torque_Nm for motor in self.motors]
+
     def getTorqueFeedback_Nm(self):
         return self.torque_feedback_Nm
 
-    # per motor, averaged over the update
-    def getAverageCopperLoss_W(self):
-        return self.average_copper_loss_W
-
     def getInverterDcCurrents_A(self):
-        return list(self.average_dc_current_A)
+        return [inverter.dc_current_A for inverter in self.inverters]

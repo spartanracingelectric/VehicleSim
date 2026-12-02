@@ -11,12 +11,6 @@ class ChassisConfig:
     # min_slip_speed_mps: slip ratio divides by car speed, below this speed it divides by this instead (no / 0 parked)
     def __init__(self, drag_area_m2, rolling_resistance_coeff, wheelbase_m, cg_height_m, rear_weight_fraction,
                  wheel_inertia_kgm2, min_slip_speed_mps=1.0, steering=None):
-        if not 0 <= rear_weight_fraction <= 1:
-            raise ValueError(f"rear_weight_fraction must be between 0 and 1, got {rear_weight_fraction}")
-        for name, value in (("wheelbase_m", wheelbase_m), ("wheel_inertia_kgm2", wheel_inertia_kgm2),
-                            ("min_slip_speed_mps", min_slip_speed_mps)):
-            if value <= 0:
-                raise ValueError(f"{name} must be > 0, got {value}")
 
         self.drag_area_m2 = drag_area_m2
         self.rolling_resistance_coeff = rolling_resistance_coeff

@@ -32,22 +32,6 @@ class MagicFormulaTireConfig: #TODO: load sensitivity (mu changing with Fz), cam
 
     def __init__(self, radius_m, mu, C_long, E_long, long_stiff_per_load, C_lat, E_lat, lat_stiff_per_load,
                  force_filter_time_constant_s=0.0):
-        if radius_m is None or radius_m <= 0:
-            raise ValueError(f"radius_m must be > 0, got {radius_m}")
-        if mu < 0:
-            raise ValueError(f"mu can't be negative, got {mu}")
-        for name, C in (("C_long", C_long), ("C_lat", C_lat)):
-            if not 1 < C < 2:
-                raise ValueError(f"{name} (shape) must be between 1 and 2, got {C}")
-        for name, E in (("E_long", E_long), ("E_lat", E_lat)):
-            if E > 1:
-                raise ValueError(f"{name} (peak sharpness) can't be over 1, got {E}")
-        for name, stiffness in (("long_stiff_per_load", long_stiff_per_load), ("lat_stiff_per_load", lat_stiff_per_load)):
-            if stiffness <= 0:
-                raise ValueError(f"{name} must be > 0, got {stiffness}")
-        if force_filter_time_constant_s < 0:
-            raise ValueError("force_filter_time_constant_s must be >= 0")
-
         self.radius_m = radius_m # radius of the tire in meters
         self.mu = mu # friction between tire and road, D = mu * Fz
         self.C_long = C_long
@@ -72,8 +56,6 @@ class MagicFormulaTireConfig: #TODO: load sensitivity (mu changing with Fz), cam
         self.tireLongitudinalForce = self.calculateTireLongitudinalForce(tireDownForce)
         self.tireLateralForce = self.calculateTireLateralForce(tireDownForce)
         if self.force_filter_time_constant_s:
-            if dt_s is None or dt_s <= 0:
-                raise ValueError("dt_s must be supplied when force filtering is enabled")
             self.tireLongitudinalForce = self._longitudinal_force_filter.update(self.tireLongitudinalForce, dt_s)
             self.tireLateralForce = self._lateral_force_filter.update(self.tireLateralForce, dt_s)
         return self.tireLongitudinalForce, self.tireLateralForce

@@ -27,25 +27,6 @@ class TireConfig: #TODO: Add parameters related to tire
     def __init__(self, radius_m, longitudinal_stiffness=None, lateral_stiffness=None, tireroadfriction=None,
                  longitudinal_stiffness_per_load=None, lateral_stiffness_per_load=None,
                  force_filter_time_constant_s=0.0):
-        if radius_m <= 0:
-            raise ValueError(f"radius_m must be > 0, got {radius_m}")
-        if longitudinal_stiffness is not None and longitudinal_stiffness < 0:
-            raise ValueError(f"longitudinal_stiffness can't be negative, got {longitudinal_stiffness}")
-        if lateral_stiffness is not None and lateral_stiffness < 0:
-            raise ValueError(f"lateral_stiffness can't be negative, got {lateral_stiffness}")
-        if tireroadfriction is not None and tireroadfriction < 0:
-            raise ValueError(f"tireroadfriction can't be negative, got {tireroadfriction}")
-        if longitudinal_stiffness_per_load is not None and longitudinal_stiffness_per_load < 0:
-            raise ValueError(f"longitudinal_stiffness_per_load can't be negative, got {longitudinal_stiffness_per_load}")
-        if lateral_stiffness_per_load is not None and lateral_stiffness_per_load < 0:
-            raise ValueError(f"lateral_stiffness_per_load can't be negative, got {lateral_stiffness_per_load}")
-        if longitudinal_stiffness is not None and longitudinal_stiffness_per_load is not None:
-            raise ValueError("set longitudinal_stiffness or longitudinal_stiffness_per_load, not both")
-        if lateral_stiffness is not None and lateral_stiffness_per_load is not None:
-            raise ValueError("set lateral_stiffness or lateral_stiffness_per_load, not both")
-        if force_filter_time_constant_s < 0:
-            raise ValueError("force_filter_time_constant_s must be >= 0")
-
         self.radius_m = radius_m # radius of the tire in meters
         self.longitudinal_stiffness = longitudinal_stiffness # forward backwards motion
         self.lateral_stiffness = lateral_stiffness # sideways motion pushing on the tire
@@ -77,8 +58,6 @@ class TireConfig: #TODO: Add parameters related to tire
         longitudinal_force = self.calculateTireLongitudinalForce()
         lateral_force = self.calculateTireLateralForce()
         if self.force_filter_time_constant_s:
-            if dt_s is None or dt_s <= 0:
-                raise ValueError("dt_s must be supplied when force filtering is enabled")
             self.tireLongitudinalForce = self._longitudinal_force_filter.update(longitudinal_force, dt_s)
             self.tireLateralForce = self._lateral_force_filter.update(lateral_force, dt_s)
         return self.tireLongitudinalForce, self.tireLateralForce

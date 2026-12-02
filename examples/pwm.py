@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 import numpy as np
 from types import SimpleNamespace
-from Vehicle.Inverter.inverter import Inverter
+from Vehicle.Inverter.inverterFunctions import Inverter
 from Data.plot import plotPwm
 
 # run: python examples/pwm.py (or python -m examples.pwm from the repo root)

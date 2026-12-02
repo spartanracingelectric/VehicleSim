@@ -2,7 +2,7 @@ import math
 import numpy as np
 from Vehicle.Inverter.Configs.vescSrInverter import vesc_sr_inverter
 from Vehicle.Motor.Configs.amkDd5 import amk_dd5
-from Vehicle.Motor.motor import WindingThermal
+from Vehicle.Motor.motorFunctions import WindingThermal
 
 # run: python -m tests.test_motor_thermal from the repo root
 # the motor's one-node winding temperature, Cth * dT/dt = P_copper - (T - T_coolant) / Rth:
@@ -90,10 +90,10 @@ def test_cools_down():
     motor.reset(winding_temp_C=coolant_C + DATASHEET_RISE_K)    # as hot as a long continuous run leaves it
     tau_s = motor.thermal.time_constant_s
 
-    temps_C = [motor.winding_temp_C]
+    temps_C = [motor.thermal.temp_C]
     for _ in range(round(5 * tau_s)):    # 5 time constants in 1 s steps
         motor.step(phase_voltages_V=None, speed_radps=0.0, dt_s=1.0)
-        temps_C.append(motor.winding_temp_C)
+        temps_C.append(motor.thermal.temp_C)
     temps_C = np.array(temps_C)
 
     assert np.all(np.diff(temps_C) < 0), "the windings warmed up with no current"
@@ -124,8 +124,8 @@ def test_on_dyno():
         motor.step(phase_voltages_V=inverter.phase_voltages_V, speed_radps=speed_radps, dt_s=period_s)
         inverter.step(current_request_A=DYNO_TEST["current_A"],
                       d_current_A=motor.average_d_current_A, q_current_A=motor.average_q_current_A,
-                      electrical_speed_radps=motor.electrical_speed_radps,
-                      electrical_angle_rad=motor.electrical_angle_rad,
+                      electrical_speed_radps=motor.electrical_speed_radps(),
+                      electrical_angle_rad=motor.electrical_angle_rad(),
                       motor_power_W=motor.electrical_power_W, bus_voltage_V=DYNO_TEST["bus_voltage_V"], dt_s=period_s)
         copper_W[period] = motor.copper_loss_W
 
@@ -135,7 +135,7 @@ def test_on_dyno():
     assert abs(settled_loss_W - expected_loss_W) < 0.01 * expected_loss_W, \
         f"copper loss settled at {settled_loss_W:.0f} W, expected {expected_loss_W:.0f} W"
 
-    rise_K = motor.winding_temp_C - motor.thermal.coolant_temp_C
+    rise_K = motor.thermal.temp_C - motor.thermal.coolant_temp_C
     expected_rise_K = np.sum(copper_W) * period_s / motor.thermal.heat_capacity_JpK
     assert abs(rise_K - expected_rise_K) < 0.01 * expected_rise_K, \
         f"rose {rise_K:.4f} K, the copper energy says {expected_rise_K:.4f} K"
@@ -148,7 +148,7 @@ def print_peak_current():
     motor = amk_dd5()
     motor.thermal.step(heat_W=copper_loss_W(motor, PEAK_CURRENT_ARMS), dt_s=PEAK_CURRENT_TIME_S)
     print(f"note: {PEAK_CURRENT_ARMS:.0f} A rms for {PEAK_CURRENT_TIME_S} s (datasheet Imax): "
-          f"only +{motor.winding_temp_C - motor.thermal.coolant_temp_C:.1f} K on the average winding temperature")
+          f"only +{motor.thermal.temp_C - motor.thermal.coolant_temp_C:.1f} K on the average winding temperature")
 
 if __name__ == "__main__":
     main()

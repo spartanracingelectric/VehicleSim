@@ -6,8 +6,8 @@ SR18 physical models for controller development. Start with a fresh model:
 from Vehicle import create_sr18, create_skidpad
 
 car = create_sr18()
-car.advance(0.01, current_request_A=[10, 20, 30, 40])  # A peak, FL/FR/RL/RR
-print(car.getTorqueFeedback_Nm())                    # motor-shaft Nm
+car.step(dt_s=0.01, current_request_A=[10, 20, 30, 40])  # 10 ms, A peak, FL/FR/RL/RR
+print([motor.torque_Nm for motor in car.motors])         # motor-shaft Nm
 ```
 
 Choose the model by the behavior you need:

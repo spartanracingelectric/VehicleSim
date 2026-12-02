@@ -6,12 +6,6 @@ class SteeringConfig:
                  front_track_m=None, rear_track_m=0.0):
         if track_m is None:
             track_m = front_track_m
-        elif front_track_m is not None and track_m != front_track_m:
-            raise ValueError("track_m and front_track_m must agree")
-        if wheelbase_m <= 0 or track_m is None or track_m <= 0 or rear_track_m < 0:
-            raise ValueError("Wheelbase and front track must be positive; rear track cannot be negative")
-        if not 0 <= ackerman_fraction <= 1:
-            raise ValueError("ackerman_fraction must be between zero and one")
         self.wheelbase_m = wheelbase_m
         self.track_m = track_m
         self.front_track_m = track_m

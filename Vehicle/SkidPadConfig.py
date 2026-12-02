@@ -20,18 +20,6 @@ class SkidPadConfig:
         self.steering = steering
         self.limits = limits
 
-        if mass<=0 or cg_height<=0 or wheelbase<=0 or front_track<=0 or rear_track<=0 or front_lateral_transfer<=0 or yaw_inertia<=0 or wheel_radius<=0 or wheel_inertia<=0 or rotor_inertia<=0 or gear_ratio<=0 or min_slip_speed<=0:
-            raise ValueError("Invalid SkidPadConfig parameters")
-
-        if  rear_weight_distribution>1 or rear_weight_distribution<0 or front_lateral_transfer>1 or front_lateral_transfer<0:
-            raise ValueError("Invalid SkidPadConfig parameters")
-
-        if rolling_resistance<0:
-            raise ValueError("Invalid SkidPadConfig parameters")
-
-        if tire is not None and (tire.radius_m<wheel_radius-.01 or tire.radius_m>wheel_radius+.01): #Put some shi here later for steering equaling tracks
-            raise ValueError("Invalid SkidPadConfig parameters")
-
     def getCgToFrontAxle(self) -> float:
         return self.wheelbase * self.rear_weight_distribution
 
@@ -43,8 +31,6 @@ class SkidPadConfig:
             return self.front_track
         elif wheelIndex in [2, 3]:
             return self.rear_track
-        else:
-            raise ValueError("Invalid wheel index")
 
     def getWheelPositions(self, wheelIndex):
         if wheelIndex==0:
@@ -55,8 +41,6 @@ class SkidPadConfig:
             return (-self.getCgToRearAxle(), self.rear_track / 2)
         if wheelIndex==3:
             return (-self.getCgToRearAxle(), -(self.rear_track / 2))
-        else:
-            raise ValueError("Invalid wheel index")
 
     def getWeight(self):
         return 9.81*self.mass
@@ -69,17 +53,11 @@ class SkidPadConfig:
             return (self.getWeight() *  (1 - self.rear_weight_distribution)) / 2
         elif wheelIndex in [2, 3]:
             return (self.getWeight() * self.rear_weight_distribution) / 2
-        else:
-            raise ValueError("Invalid wheel index")
 
     def getWheelSpinInertia(self):
         return self.wheel_inertia + (self.rotor_inertia * self.gear_ratio**2)
 
     def getStartStateOnCircle(self, speed_mps, radius, turn: str = "left") -> tuple:
-        if speed_mps <= 0 or radius <= 0:
-            raise ValueError("Speed and radius gotta be positive twin.")
-        if turn not in ("left", "right"):
-            raise ValueError("Turn direction needs to be 'left' or 'right' I think you got a problem")
 
         X = 0.0
         Y = 0.0
@@ -123,8 +101,6 @@ class SkidPadConfig:
         return None
 
     def describeStateOnCircle(self, x0, center):
-        if len(x0) != 10:
-            raise ValueError("Your dum ahh state vector dont got 10 entries")
         return {
             "X": x0[0],
             "Y": x0[1],

@@ -19,7 +19,7 @@ class Scenario:
     start_temp_C: float = None
     start_speed_kph: float = 0.0
     record_every_s: float = None                    # None = log every tick (100 us), long runs can log less often
-    vehicle: object = None                          # None = SR18
+    vehicle: object = None                          # None = a new SR18 (create_sr18())
     brake: Callable[[float], float] = None          # time (s) -> brake pedal % (BPS), same shapes as pedal, None = no brakes
     steering: Callable[[float], float] = None      # time (s) -> steering angle (rad), None = straight
 
@@ -28,7 +28,7 @@ def stopWhenBmsShutsDown(vehicle):
 
 def runScenario(scenario):
     vehicle = startCar(scenario)
-    control_period_s = vehicle.getControlPeriod_s()
+    control_period_s = vehicle.control_period_s
     record_every = 1 if scenario.record_every_s is None else max(1, round(scenario.record_every_s / control_period_s))
 
     # one pass = one inverter switching period (100 us): the driver's pedal goes into the car
@@ -38,7 +38,8 @@ def runScenario(scenario):
         apps_percent = scenario.pedal(time_s)
         bps_percent = scenario.brake(time_s) if scenario.brake is not None else 0.0
         steering_angle_rad = scenario.steering(time_s) if scenario.steering is not None else 0.0
-        vehicle.update(apps_percent, bps_percent=bps_percent, steering_angle_rad=steering_angle_rad)
+        vehicle.step(dt_s=control_period_s, apps_percent=apps_percent, bps_percent=bps_percent,
+                     steering_angle_rad=steering_angle_rad)
 
         finished = isFinished(scenario, vehicle)
         if tick % record_every == 0 or finished:
@@ -54,7 +55,7 @@ def runScenario(scenario):
     result.control_period_s = control_period_s
     result.record_every = record_every
     result.end_time_s = result.time_s[-1] + control_period_s
-    result.num_motors = vehicle.num_motors
+    result.num_motors = vehicle.motor_count
     result.peak_torque_Nm = vehicle.motors[0].peak_torque_Nm    # all 4 are the same motor
     result.current_limit_A = max(max(i.current_max_A, -i.current_min_A) for i in vehicle.inverters)
     result.max_current_request_A = vehicle.vcu.max_current_request_A
@@ -67,8 +68,8 @@ def runScenario(scenario):
 
 # a fresh copy of the car (so runs can't change each other), started the way the scenario says
 def startCar(scenario):
-    from Vehicle.MainConfigs.SR18 import SR18
-    vehicle = deepcopy(scenario.vehicle if scenario.vehicle is not None else SR18)
+    from Vehicle.MainConfigs.SR18 import create_sr18
+    vehicle = deepcopy(scenario.vehicle) if scenario.vehicle is not None else create_sr18()
     vehicle.battery.save_history = False    # the scenario keeps its own log
     if scenario.start_soc is not None or scenario.start_temp_C is not None:
         vehicle.battery.reset(initial_soc=scenario.start_soc, initial_temp_C=scenario.start_temp_C)
@@ -95,22 +96,22 @@ def readCar(vehicle, tick, time_s, apps_percent, bps_percent=0.0):
         "motor_current_A": max(float(np.hypot(m.d_current_A, m.q_current_A)) for m in vehicle.motors),
         # per motor, averaged over the 4 (they all get the same request for now)
         "torque_command_Nm": float(np.mean([inverter.torque_command_Nm for inverter in vehicle.inverters])),
-        "torque_feedback_Nm": float(np.mean(vehicle.getTorqueFeedback_Nm())),
+        "torque_feedback_Nm": float(np.mean([motor.torque_Nm for motor in vehicle.motors])),
         "speed_mps": vehicle.chassis.getSpeed_mps(),
         "distance_m": vehicle.chassis.getDistance_m(),
-        "motor_rpm": vehicle.getMotorSpeed_radps() * 60 / (2 * np.pi),
+        "motor_rpm": vehicle.motor_speed_radps() * 60 / (2 * np.pi),
         "pack_power_W": vehicle.battery.terminal_power_W,
         "pack_current_A": vehicle.battery.current_A,
         "pack_voltage_V": vehicle.battery.terminal_voltage_V,
         "min_cell_voltage_mV": vehicle.bms.min_voltage_mV,
         "soc": vehicle.battery.soc,
         "pack_temp_C": vehicle.battery.temp_C,
-        "motor_temp_C": max(m.winding_temp_C for m in vehicle.motors),
-        "motor_temperatures_C": [m.winding_temp_C for m in vehicle.motors],
+        "motor_temp_C": max(m.thermal.temp_C for m in vehicle.motors),
+        "motor_temperatures_C": [m.thermal.temp_C for m in vehicle.motors],
         "motor_currents_A": [float(m.q_current_A) for m in vehicle.motors],
-        "motor_torques_Nm": list(vehicle.getTorqueFeedback_Nm()),
-        "inverter_dc_currents_A": vehicle.getInverterDcCurrents_A(),
-        "current_commands_A": list(vehicle.last_current_request_A),
+        "motor_torques_Nm": [motor.torque_Nm for motor in vehicle.motors],
+        "inverter_dc_currents_A": [inverter.dc_current_A for inverter in vehicle.inverters],
+        "current_commands_A": list(vehicle.current_commands_A),
         "bms_power_kW": vehicle.bms.power_kW,
         "power_threshold_kW": vehicle.bms.max_power_threshold_kW,
         "overpower": vehicle.bms.has_overpower_fault(),

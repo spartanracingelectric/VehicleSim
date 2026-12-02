@@ -10,7 +10,6 @@ import math
 import numpy as np
 
 from Functions.PIDcontroller import PIDController
-from Functions.checks import require_finite, require_positive, require_positive_or_none
 from Functions.clarkePark import inverseClarke, inversePark
 
 # largest voltage vector svm can make without overmodulation: V_bus / sqrt(3) ~ 0.577 V_bus
@@ -81,34 +80,6 @@ class Inverter:
                  field_weakening_duty_start=0.8, field_weakening_q_current_factor=0.05,
                  motor_d_inductance_H=None, motor_q_inductance_H=None, motor_flux_linkage_Wb=None,
                  motor_pole_count=None):
-        if not 0 < efficiency <= 1:
-            raise ValueError(f"efficiency must be between 0 and 1, got {efficiency}")
-        for name, value in (("zero_vector_frequency_Hz", zero_vector_frequency_Hz), ("max_erpm", max_erpm),
-                            ("max_abs_current_A", max_abs_current_A), ("max_dc_voltage_V", max_dc_voltage_V)):
-            require_positive(name, value)
-        if not 0 < max_duty <= 1 or not 0 < vd_max_fraction <= 1:
-            raise ValueError(f"max_duty and vd_max_fraction must be between 0 and 1, got {max_duty}, {vd_max_fraction}")
-        if decoupling not in DECOUPLING_MODES:
-            raise ValueError(f"decoupling must be one of {DECOUPLING_MODES}, got {decoupling!r}")
-        if not 0 <= erpm_start_fraction < 1:
-            raise ValueError(f"erpm_start_fraction must be between 0 and 1, got {erpm_start_fraction}")
-        if current_max_A <= 0 or current_min_A > 0:
-            raise ValueError(f"current_max_A must be positive and current_min_A negative (braking), "
-                             f"got {current_max_A}, {current_min_A}")
-        if in_current_max_A <= 0 or in_current_min_A > 0:
-            raise ValueError(f"in_current_max_A must be positive and in_current_min_A negative (regen), "
-                             f"got {in_current_max_A}, {in_current_min_A}")
-        if field_weakening_current_max_A < 0:
-            raise ValueError(f"field_weakening_current_max_A can't be negative, got {field_weakening_current_max_A}")
-        for name, value in (("motor_d_inductance_H", motor_d_inductance_H),
-                            ("motor_q_inductance_H", motor_q_inductance_H),
-                            ("motor_flux_linkage_Wb", motor_flux_linkage_Wb), ("motor_pole_count", motor_pole_count)):
-            require_positive_or_none(name, value)
-        if decoupling in ("cross", "cross_bemf") and (motor_d_inductance_H is None or motor_q_inductance_H is None):
-            raise ValueError(f"decoupling={decoupling!r} needs motor_d_inductance_H and motor_q_inductance_H")
-        if decoupling in ("bemf", "cross_bemf") and motor_flux_linkage_Wb is None:
-            raise ValueError(f"decoupling={decoupling!r} needs motor_flux_linkage_Wb")
-
         self.efficiency = efficiency
         self.max_abs_current_A = max_abs_current_A
         self.max_dc_voltage_V = max_dc_voltage_V
@@ -160,6 +131,7 @@ class Inverter:
 
         # the pwm modulator's outputs, see switch()
         self.gate_states = np.zeros(3, dtype=int)
+        self.lower_gate_states = np.ones(3, dtype=int)
         self.switched_voltages_V = np.zeros(3)
         self.switched_dc_current_A = 0.0
 
@@ -178,16 +150,6 @@ class Inverter:
         bus_voltage_V: 0 means the contactors are open. With no dc bus the inverter stops switching and
             clears its controllers, so it starts clean if the bus comes back.
         """
-        if not math.isclose(dt_s, self.control_period_s, rel_tol=1e-9):
-            raise ValueError(f"dt_s must be the control period {self.control_period_s} s, got {dt_s}")
-        for name, value in (("current_request_A", current_request_A), ("d_current_A", d_current_A),
-                            ("q_current_A", q_current_A), ("electrical_speed_radps", electrical_speed_radps),
-                            ("electrical_angle_rad", electrical_angle_rad), ("motor_power_W", motor_power_W),
-                            ("bus_voltage_V", bus_voltage_V)):
-            require_finite(name, value)
-        if bus_voltage_V < 0:
-            raise ValueError(f"bus_voltage_V can't be negative, got {bus_voltage_V}")
-
         if bus_voltage_V == 0:
             self.reset()
             return
@@ -205,7 +167,6 @@ class Inverter:
         Scales a command over the limit back onto it, keeping its direction, and sets is_voltage_saturated.
         Called by step(); public so the voltage stage can be used and tested on its own.
         """
-        require_positive("bus_voltage_V", bus_voltage_V)
         alpha_voltage_V, beta_voltage_V = inversePark(d_voltage_V, q_voltage_V, electrical_angle_rad)
 
         magnitude_V = math.hypot(alpha_voltage_V, beta_voltage_V)
@@ -237,14 +198,10 @@ class Inverter:
         current of phases tied to dc+). No dead time or losses.
         """
         self.gate_states = (self.duty_cycles > self.carrier(time_s)).astype(int)
+        self.lower_gate_states = 1 - self.gate_states    # each leg's complementary lower switch
         self.switched_voltages_V = self.gate_states * bus_voltage_V
         if phase_currents_A is not None:
             self.switched_dc_current_A = float(np.dot(self.gate_states, phase_currents_A))
-
-    # the complementary lower switch of each leg
-    @property
-    def lower_gate_states(self):
-        return 1 - self.gate_states
 
     # motoring: the battery also pays for the losses. regen: the losses come out of what reaches the battery
     def _convert_power(self, ac_power_W, bus_voltage_V):

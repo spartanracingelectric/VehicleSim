@@ -16,19 +16,6 @@ class BrakeConfig:
                  front_caliper_piston_diameter_m, front_caliper_pistons_per_side,
                  rear_caliper_piston_diameter_m, rear_caliper_pistons_per_side,
                  pad_mu, front_rotor_radius_m, rear_rotor_radius_m):
-        if not 0 <= front_bias <= 1:
-            raise ValueError(f"front_bias must be between 0 and 1, got {front_bias}")
-        for name, value in (("max_pedal_force_N", max_pedal_force_N), ("pedal_ratio", pedal_ratio),
-                            ("front_master_cylinder_bore_m", front_master_cylinder_bore_m),
-                            ("rear_master_cylinder_bore_m", rear_master_cylinder_bore_m),
-                            ("front_caliper_piston_diameter_m", front_caliper_piston_diameter_m),
-                            ("rear_caliper_piston_diameter_m", rear_caliper_piston_diameter_m),
-                            ("front_rotor_radius_m", front_rotor_radius_m), ("rear_rotor_radius_m", rear_rotor_radius_m)):
-            if value <= 0:
-                raise ValueError(f"{name} must be > 0, got {value}")
-        if pad_mu < 0:
-            raise ValueError(f"pad_mu can't be negative, got {pad_mu}")
-
         self.mass_kg = mass_kg
         self.max_pedal_force_N = max_pedal_force_N    # what the driver pushes with at 100% pedal
         self.pedal_ratio = pedal_ratio                # push rod force / pedal force

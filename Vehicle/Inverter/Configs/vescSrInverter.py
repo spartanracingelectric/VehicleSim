@@ -1,5 +1,5 @@
 """SR custom inverter running VESC firmware (SR-Custom-Inverter-FW), one per AMK motor."""
-from Vehicle.Inverter.inverter import Inverter
+from Vehicle.Inverter.inverterFunctions import Inverter
 
 
 def vesc_sr_inverter(motor, **overrides) -> Inverter:

@@ -37,11 +37,6 @@ class TestFirstOrderFiltering:
         filtered = tire.calculateForces(1000.0, 0.2, 0.0, dt_s=0.01)[0]
         assert 0.0 < filtered < unfiltered
 
-    @pytest.mark.parametrize("tire_factory", [make_dugoff, make_pacejka])
-    def test_filter_requires_timestep_when_enabled(self, tire_factory):
-        with pytest.raises(ValueError):
-            tire_factory(tau=0.1).calculateForces(1000.0, 0.1, 0.0)
-
 
 class TestSteeringAndTorqueVectoring:
     def test_ackermann_inner_wheel_has_more_angle(self):

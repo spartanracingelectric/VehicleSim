@@ -2,20 +2,22 @@
 
 The public model constructors are `Vehicle.create_sr18()` and
 `Vehicle.create_skidpad()`. They build independent state from explicit configs.
-The older `Vehicle.MainConfigs.SR18.SR18` and `SR18_skidpad` objects remain for
-existing callers, but new runs should use factories.
+`create_sr18()` returns a `VehicleConfig` (`Vehicle/VehicleConfig.py`); there is no
+shared `SR18` object any more. The older `SR18_skidpad` object remains for
+existing callers until the planar car's migration, but new runs should use
+factories.
 
 ## Electrical model
 
 `create_sr18()` returns four independent AMK motors and VESC inverters sharing
 one battery. Commands are signed peak MOTOR current in A, ordered FL/FR/RL/RR.
-A scalar broadcasts; a sequence must have four finite values. Convert VCU mA
+A scalar broadcasts; a sequence gives four values. Convert VCU mA
 to A once at the adapter boundary. The battery receives the sum of actual
 averaged inverter DC currents, not motor phase currents.
 
 The convenience `torque_request_Nm` input converts motor-shaft torque to iq at
 id=0 before inverter limits; field weakening can change the resulting torque.
-Setting current and torque requests simultaneously is rejected.
+Give one of the two; if both are given, the current request is used.
 
 The default inverter current loop runs at 26 kHz. A 10 ms VCU tick contains
 260 inverter periods; motor substeps fill those periods exactly. Each inverter

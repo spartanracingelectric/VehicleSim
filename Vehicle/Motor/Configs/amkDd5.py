@@ -1,5 +1,5 @@
 """AMK DD5-14-10-POW (Formula Student). Values from amk_motor_datasheet.pdf in this folder."""
-from Vehicle.Motor.motor import Motor
+from Vehicle.Motor.motorFunctions import Motor
 
 
 def amk_dd5(**overrides) -> Motor:

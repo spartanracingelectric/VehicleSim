@@ -52,9 +52,6 @@ class TractiveBatteryPack:
         self.initial_temp_C = initial_temp_C
         self.ambient_temp_C = ambient_temp_C
 
-        if num_modules * cells_per_module != series_cells:
-            raise ValueError("Module cell count does not match series cell count")
-
         # fake error for each sensor
         if cell_voltage_offsets_mV is None:
             cell_voltage_offsets_mV = [0.0] * series_cells
@@ -62,12 +59,6 @@ class TractiveBatteryPack:
             temperature_offsets_C = [0.0] * (
                 num_modules * thermistors_per_module
             )
-        if len(cell_voltage_offsets_mV) != series_cells:
-            raise ValueError("There must be one voltage offset per series cell")
-        if len(temperature_offsets_C) != (
-            num_modules * thermistors_per_module
-        ):
-            raise ValueError("There must be one offset per thermistor")
 
         self.cell_voltage_offsets_mV = cell_voltage_offsets_mV
         self.temperature_offsets_C = temperature_offsets_C
@@ -138,9 +129,6 @@ class TractiveBatteryPack:
         if ambient_temp_C is None:
             ambient_temp_C = self.ambient_temp_C
 
-        if initial_soc < 0 or initial_soc > 1:
-            raise ValueError("SOC must be between 0 and 1")
-
         # 0 is empty and 1 is full
         self.soc = initial_soc
 
@@ -171,9 +159,6 @@ class TractiveBatteryPack:
 
     # runs one pack step
     def update(self, current_A, dt_s):
-        if dt_s <= 0:
-            raise ValueError("Time step must be positive")
-
         # positive current drains the pack
         self.open_circuit_voltage_V = self.getPackOpenCircuitVoltage_V()
         self.current_A = current_A
@@ -184,10 +169,7 @@ class TractiveBatteryPack:
         )
         self.heat_W = self.getPackHeat_W(current_A)
 
-        next_soc = self.getNextSoc(current_A, dt_s)
-        if next_soc < 0 or next_soc > 1:
-            raise ValueError("Pack SOC went outside the modeled range")
-        self.soc = next_soc
+        self.soc = self.getNextSoc(current_A, dt_s)
 
         self.temp_C = self.getTemperatureAfterStep_C(self.heat_W, dt_s)
 
@@ -212,13 +194,8 @@ class TractiveBatteryPack:
             self.power_history_W.append(self.terminal_power_W)
 
     def advanceConstantCurrent(self, current_A, duration_s):
-        if duration_s <= 0:
-            raise ValueError("Duration must be positive")
-
         start_soc = self.soc
         end_soc = self.getNextSoc(current_A, duration_s)
-        if not 0 <= end_soc <= 1:
-            raise ValueError("Pack SOC went outside the modeled range")
 
         heat_W = self.getPackHeat_W(current_A)
         end_temp_C = self.getTemperatureAfterStep_C(heat_W, duration_s)

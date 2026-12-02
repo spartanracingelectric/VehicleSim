@@ -1,6 +1,5 @@
 """Simple cell-level BMS measurements and protection flags for VehicleSim."""
 
-import math
 from collections.abc import Sequence
 
 
@@ -21,14 +20,6 @@ class BMSModel:
         """Store one measurement sample and return its summary and safety flags."""
         cell_voltages = tuple(cell_voltages_V)
         cell_temperatures = tuple(cell_temperatures_C)
-        if not cell_voltages:
-            raise ValueError("at least one cell voltage is required")
-        if not cell_temperatures:
-            raise ValueError("at least one cell temperature is required")
-
-        measurements = (*cell_voltages, *cell_temperatures, pack_voltage_V, pack_current_A, soc_percent)
-        if not all(math.isfinite(value) for value in measurements):
-            raise ValueError("BMS measurements must all be finite numbers")
 
         fault_flags = 0
         if min(cell_voltages) <= self.config.min_cell_voltage_threshold_mV / 1000:

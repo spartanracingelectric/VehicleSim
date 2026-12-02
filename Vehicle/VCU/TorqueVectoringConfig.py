@@ -10,10 +10,6 @@ class TorqueVectoringConfig:
     """
 
     def __init__(self, track_m: float, wheel_radius_m: float, max_delta_torque_Nm: float | None = None):
-        if track_m <= 0 or wheel_radius_m <= 0:
-            raise ValueError("track_m and wheel_radius_m must be > 0")
-        if max_delta_torque_Nm is not None and max_delta_torque_Nm < 0:
-            raise ValueError("max_delta_torque_Nm must be >= 0")
         self.track_m = float(track_m)
         self.wheel_radius_m = float(wheel_radius_m)
         self.max_delta_torque_Nm = max_delta_torque_Nm

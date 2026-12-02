@@ -1,7 +1,6 @@
 """Permanent-magnet synchronous motor in the rotor (dq) frame, with a one-node winding temperature."""
 import math
 
-from Functions.checks import require_finite, require_positive, require_positive_or_none
 from Functions.clarkePark import clarke, park
 
 TWO_PI = 2 * math.pi
@@ -22,9 +21,6 @@ class WindingThermal:
     """
 
     def __init__(self, *, thermal_resistance_KpW=None, heat_capacity_JpK=None, coolant_temp_C=25.0):
-        require_positive_or_none("thermal_resistance_KpW", thermal_resistance_KpW)
-        require_positive_or_none("heat_capacity_JpK", heat_capacity_JpK)
-        require_finite("coolant_temp_C", coolant_temp_C)
         self.thermal_resistance_KpW = thermal_resistance_KpW
         self.heat_capacity_JpK = heat_capacity_JpK
         self.coolant_temp_C = float(coolant_temp_C)
@@ -36,12 +32,6 @@ class WindingThermal:
         self.temp_C = self.coolant_temp_C if temp_C is None else float(temp_C)
 
     def step(self, *, heat_W, dt_s):
-        require_finite("heat_W", heat_W)
-        require_positive("dt_s", dt_s)
-        self._advance(heat_W, dt_s)
-
-    # step() without the argument checks, for the motor's own substeps
-    def _advance(self, heat_W, dt_s):
         if not self.is_modeled:
             return
         steady_temp_C = self.coolant_temp_C + heat_W * self.thermal_resistance_KpW
@@ -76,7 +66,7 @@ class Motor:
         d_current_A, q_current_A
         speed_radps                     mechanical rotor speed
         angle_rad                       mechanical rotor angle, 0 to 2 pi
-        winding_temp_C                  (read-only, from the WindingThermal in self.thermal)
+        thermal.temp_C                  average winding temperature (the WindingThermal in self.thermal)
     Flows (average over the last step):
         torque_Nm                       electromagnetic torque
         electrical_power_W              power into the terminals = shaft power + copper loss
@@ -90,17 +80,6 @@ class Motor:
                  rotor_inertia_kgm2, peak_torque_Nm, torque_constant_Nm_per_Arms=None, max_current_Arms=None,
                  max_speed_rpm=None, field_weakening_current_Arms=0.0, thermal_resistance_KpW=None,
                  heat_capacity_JpK=None, coolant_temp_C=25.0, max_substep_s=5e-6):
-        for name, value in (("phase_resistance_ohm", phase_resistance_ohm), ("d_inductance_H", d_inductance_H),
-                            ("q_inductance_H", q_inductance_H), ("flux_linkage_Wb", flux_linkage_Wb),
-                            ("pole_count", pole_count), ("rotor_inertia_kgm2", rotor_inertia_kgm2),
-                            ("peak_torque_Nm", peak_torque_Nm), ("max_substep_s", max_substep_s)):
-            require_positive(name, value)
-        for name, value in (("torque_constant_Nm_per_Arms", torque_constant_Nm_per_Arms),
-                            ("max_current_Arms", max_current_Arms), ("max_speed_rpm", max_speed_rpm)):
-            require_positive_or_none(name, value)
-        if field_weakening_current_Arms < 0:
-            raise ValueError(f"field_weakening_current_Arms can't be negative, got {field_weakening_current_Arms}")
-
         self.phase_resistance_ohm = phase_resistance_ohm
         self.d_inductance_H = d_inductance_H
         self.q_inductance_H = q_inductance_H
@@ -121,8 +100,6 @@ class Motor:
         self.reset()
 
     def reset(self, *, speed_radps=0.0, angle_rad=0.0, winding_temp_C=None):
-        require_finite("speed_radps", speed_radps)
-        require_finite("angle_rad", angle_rad)
         self.d_current_A = 0.0
         self.q_current_A = 0.0
         self.speed_radps = float(speed_radps)
@@ -137,16 +114,11 @@ class Motor:
         self.average_d_voltage_V = 0.0
         self.average_q_voltage_V = 0.0
 
-    @property
-    def winding_temp_C(self):
-        return self.thermal.temp_C
-
-    @property
+    # electrical speed and angle, worked out from the rotor's speed and angle each time they're called
     def electrical_speed_radps(self):
         return self.pole_pairs * self.speed_radps
 
     # the angle the inverter's park transform needs
-    @property
     def electrical_angle_rad(self):
         return (self.pole_pairs * self.angle_rad) % TWO_PI
 
@@ -160,21 +132,14 @@ class Motor:
             None = the rotor speeds up or slows down from its own torque against load_torque_Nm, damping and
             friction, through its inertia.
         """
-        require_positive("dt_s", dt_s)
-        for name, value in (("load_torque_Nm", load_torque_Nm), ("damping_Nm_per_radps", damping_Nm_per_radps),
-                            ("friction_torque_Nm", friction_torque_Nm)):
-            require_finite(name, value)
         speed_is_set = speed_radps is not None
         if speed_is_set:
-            require_finite("speed_radps", speed_radps)
             self.speed_radps = float(speed_radps)
 
         if phase_voltages_V is None:
             self._step_open_circuit(dt_s, speed_is_set, load_torque_Nm, damping_Nm_per_radps, friction_torque_Nm)
             return
 
-        for value in phase_voltages_V:
-            require_finite("phase_voltages_V", value)
         substeps = max(1, round(dt_s / self.max_substep_s))
         substep_s = dt_s / substeps
         # the leg voltages are held, so their stationary-frame vector is too; only the rotor angle moves
@@ -183,7 +148,7 @@ class Motor:
         torque_sum_Nm = power_sum_W = copper_sum_W = 0.0
         d_current_sum_A = q_current_sum_A = d_voltage_sum_V = q_voltage_sum_V = 0.0
         for _ in range(substeps):
-            d_voltage_V, q_voltage_V = park(alpha_voltage_V, beta_voltage_V, self.electrical_angle_rad)
+            d_voltage_V, q_voltage_V = park(alpha_voltage_V, beta_voltage_V, self.electrical_angle_rad())
             self._update_currents(d_voltage_V, q_voltage_V, substep_s)
             torque_Nm = self._torque_Nm(self.d_current_A, self.q_current_A)
             self.angle_rad = (self.angle_rad + self.speed_radps * substep_s) % TWO_PI
@@ -191,7 +156,7 @@ class Motor:
                 self._update_speed(torque_Nm, load_torque_Nm, damping_Nm_per_radps, friction_torque_Nm, substep_s)
             power_W = 1.5 * (d_voltage_V * self.d_current_A + q_voltage_V * self.q_current_A)
             copper_W = 1.5 * self.phase_resistance_ohm * (self.d_current_A ** 2 + self.q_current_A ** 2)
-            self.thermal._advance(copper_W, substep_s)
+            self.thermal.step(heat_W=copper_W, dt_s=substep_s)
 
             torque_sum_Nm += torque_Nm
             power_sum_W += power_W
@@ -223,7 +188,7 @@ class Motor:
     # PMSM voltage equations in the rotor frame, explicit Euler: both derivatives use the old currents
     def _update_currents(self, vd_V, vq_V, dt_s):
         Rs, Ld, Lq, flux_Wb = self.phase_resistance_ohm, self.d_inductance_H, self.q_inductance_H, self.flux_linkage_Wb
-        we_radps = self.electrical_speed_radps
+        we_radps = self.electrical_speed_radps()
         id_A, iq_A = self.d_current_A, self.q_current_A
         did_dt = (vd_V - Rs * id_A + we_radps * Lq * iq_A) / Ld
         diq_dt = (vq_V - Rs * iq_A - we_radps * (Ld * id_A + flux_Wb)) / Lq
@@ -242,7 +207,7 @@ class Motor:
         self.angle_rad = (self.angle_rad + self.speed_radps * dt_s) % TWO_PI
         if not speed_is_set:
             self._update_speed(0.0, load_torque_Nm, damping_Nm_per_radps, friction_torque_Nm, dt_s)
-        self.thermal._advance(0.0, dt_s)
+        self.thermal.step(heat_W=0.0, dt_s=dt_s)
 
         self.torque_Nm = 0.0
         self.electrical_power_W = 0.0

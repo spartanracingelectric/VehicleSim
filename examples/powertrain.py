@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 import numpy as np
-from Vehicle.MainConfigs.SR18 import SR18
+from Vehicle.MainConfigs.SR18 import create_sr18
 from Data.plot import plotAcceleration
 from Vehicle.Simulation.scenario import Scenario, runScenario
 from Vehicle.Simulation.pedals import ramp
@@ -12,7 +12,7 @@ from Vehicle.Simulation.validation import ALWAYS, accelerates, overpowerFlagged
 # pedal -> vcu (10 ms loop) -> inverters -> motors -> battery -> bms, and the motor torque moves the car.
 # power isn't limited (the flashed VCU does that), the bms flags when the pack goes over 80 kW
 
-VEHICLE = SR18                # swap in another car config here
+VEHICLE = create_sr18()       # swap in another car here
 RUN_TIME_S = 15.0             # how long the driver holds full throttle
 THROTTLE_RAMP_TIME_S = 0.8    # 0 -> 100% pedal, the fastest stab in the Crows log was 10 -> 90% in 0.64 s
 ACCEL_EVENT_M = 75.0          # length of the fsae acceleration event

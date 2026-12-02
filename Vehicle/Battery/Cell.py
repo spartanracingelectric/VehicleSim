@@ -25,22 +25,12 @@ class Cell:
         if ocv_voltage_v is None:
             ocv_voltage_v = [2.50, 3.55, 3.70, 3.88, 4.20]
 
-        if len(ocv_soc) != len(ocv_voltage_v):
-            raise ValueError("SOC and voltage curves must have the same length")
-        if len(ocv_soc) < 2:
-            raise ValueError("The cell voltage curve needs at least two points")
-        if any(ocv_soc[i] >= ocv_soc[i + 1] for i in range(len(ocv_soc) - 1)):
-            raise ValueError("SOC curve values must be in increasing order")
-
         self.ocv_soc = ocv_soc
         self.ocv_voltage_v = ocv_voltage_v
         self.min_voltage_v = ocv_voltage_v[0]
         self.max_voltage_v = ocv_voltage_v[-1]
 
     def getOpenCircuitVoltage_V(self, soc):
-        if soc < 0 or soc > 1:
-            raise ValueError("SOC must be between 0 and 1")
-
         if soc == 1:
             return self.ocv_voltage_v[-1]
 
@@ -89,9 +79,6 @@ class Cell:
             open_circuit_voltage_V**2
             - 4 * self.internal_resistance_ohm * power_W
         )
-        if discriminant < 0:
-            raise ValueError("Cell cannot supply that much power")
-
         return 2 * power_W / (
             open_circuit_voltage_V + math.sqrt(discriminant)
         )

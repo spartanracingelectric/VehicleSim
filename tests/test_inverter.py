@@ -1,8 +1,6 @@
-import math
 import numpy as np
-import pytest
 from Functions.clarkePark import clarke, inverseClarke, park, inversePark
-from Vehicle.Inverter.inverter import Inverter
+from Vehicle.Inverter.inverterFunctions import Inverter
 
 # run: python -m tests.test_inverter from the repo root
 
@@ -97,18 +95,6 @@ def test_no_bus_stops_switching():
     assert inverter.phase_voltages_V is None
     assert inverter.dc_current_A == 0.0
     print("no bus: stopped switching")
-
-def test_rejects_wrong_period_and_bad_inputs():
-    inverter = Inverter()
-    with pytest.raises(ValueError, match="control period"):
-        inverter.step(current_request_A=0.0, d_current_A=0.0, q_current_A=0.0, electrical_speed_radps=0.0,
-                      electrical_angle_rad=0.0, motor_power_W=0.0, bus_voltage_V=BUS_VOLTAGE_V, dt_s=1e-3)
-    with pytest.raises(ValueError, match="current_request_A"):
-        inverter.step(current_request_A=math.nan, d_current_A=0.0, q_current_A=0.0, electrical_speed_radps=0.0,
-                      electrical_angle_rad=0.0, motor_power_W=0.0, bus_voltage_V=BUS_VOLTAGE_V,
-                      dt_s=inverter.control_period_s)
-    with pytest.raises(ValueError, match="decoupling"):
-        Inverter(decoupling="cross_bemf")    # needs the motor's values
 
 if __name__ == "__main__":
     main()

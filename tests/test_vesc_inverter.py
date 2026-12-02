@@ -42,8 +42,8 @@ def simulate(speed_rpm, current_request_A, duration_s=0.05, initial_soc=0.9, **i
         motor.step(phase_voltages_V=inverter.phase_voltages_V, speed_radps=speed_radps, dt_s=period_s)
         inverter.step(current_request_A=current_request_A,
                       d_current_A=motor.average_d_current_A, q_current_A=motor.average_q_current_A,
-                      electrical_speed_radps=motor.electrical_speed_radps,
-                      electrical_angle_rad=motor.electrical_angle_rad,
+                      electrical_speed_radps=motor.electrical_speed_radps(),
+                      electrical_angle_rad=motor.electrical_angle_rad(),
                       motor_power_W=motor.electrical_power_W, bus_voltage_V=bus_voltage_V, dt_s=period_s)
         battery.update(inverter.dc_current_A, period_s)
         if period >= num_periods - settled_periods:
@@ -108,10 +108,10 @@ def test_field_weakening():
 # the car runs one update per 26 kHz control loop, so a 10 ms VCU loop is 260 of them
 def test_vehicle_control_period():
     vehicle = create_sr18()
-    assert np.isclose(vehicle.getControlPeriod_s(), 1 / 26000)
-    vehicle.advance(0.01, current_request_A=40.0)
+    assert np.isclose(vehicle.control_period_s, 1 / 26000)
+    vehicle.step(dt_s=0.01, current_request_A=40.0)
     assert vehicle.chassis.getSpeed_mps() > 0
-    print(f"SR18: 10 ms at 40 A -> {vehicle.getTorqueFeedback_Nm()} Nm (FL, FR, RL, RR)")
+    print(f"SR18: 10 ms at 40 A -> {[motor.torque_Nm for motor in vehicle.motors]} Nm (FL, FR, RL, RR)")
 
 if __name__ == "__main__":
     main()

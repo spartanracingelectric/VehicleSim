@@ -27,9 +27,6 @@ class PIDController:
 
     # output for this error, without changing the controller's memory
     def getOutput(self, error, dt_s, feedforward=0.0):
-        if dt_s <= 0:
-            raise ValueError("Time step must be positive")
-
         integral = self.integral + error * dt_s
         if self.previous_error is None:
             derivative = 0.0

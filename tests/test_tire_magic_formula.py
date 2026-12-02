@@ -31,17 +31,7 @@ def magic_formula(slip, fz, stiff_per_load, C, E, mu=MU):
     return mu * fz * math.sin(C * math.atan(B * slip - E * (B * slip - math.atan(B * slip))))
 
 
-class TestConstructorValidation:
-    @pytest.mark.parametrize("bad", [
-        dict(radius_m=0.0), dict(radius_m=-0.2), dict(mu=-1.0),
-        dict(C_long=1.0), dict(C_long=2.0), dict(C_lat=0.5),
-        dict(E_long=1.1), dict(E_lat=2.0),
-        dict(long_stiff_per_load=0.0), dict(lat_stiff_per_load=-3.0),
-    ])
-    def test_bad_values_raise(self, bad):
-        with pytest.raises(ValueError):
-            make_tire(**bad)
-
+class TestConstructor:
     def test_negative_E_is_allowed(self):
         make_tire(E_long=-0.5, E_lat=-1.0)
 

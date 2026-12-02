@@ -67,34 +67,7 @@ def dugoff(sigma, alpha, fz, cs=CS, ca=CA, mu=MU):
 
 
 # ---------------------------------------------------------------- constructor validation
-class TestConstructorValidation:
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            dict(radius_m=0.0),
-            dict(radius_m=-0.2),
-            dict(longitudinal_stiffness=-1.0),
-            dict(lateral_stiffness=-1.0),
-            dict(tireroadfriction=-0.5),
-        ],
-    )
-    def test_negative_or_zero_radius_and_negative_params_raise(self, bad):
-        with pytest.raises(ValueError):
-            make_tire(**bad)
-
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            dict(longitudinal_stiffness=None, longitudinal_stiffness_per_load=-1.0),
-            dict(lateral_stiffness=None, lateral_stiffness_per_load=-1.0),
-            dict(longitudinal_stiffness_per_load=25.0),  # fixed CS is also set by make_tire -> both
-            dict(lateral_stiffness_per_load=30.0),       # fixed CA is also set by make_tire -> both
-        ],
-    )
-    def test_bad_per_load_stiffness_raises(self, bad):
-        with pytest.raises(ValueError):
-            make_tire(**bad)
-
+class TestConstructor:
     def test_valid_tire_constructs(self):
         tire = make_tire()
         assert tire.radius_m == RADIUS

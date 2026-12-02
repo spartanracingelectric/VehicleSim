@@ -17,9 +17,13 @@ an old pattern just because the neighboring file uses it.
 | Functions, methods, variables, attributes | `snake_case` | `step`, `bus_voltage_V`, `is_shutdown` |
 | Classes | `CapWords`, acronyms all caps (PEP 8) | `Motor`, `Inverter`, `BMS`, `VCU` |
 | Constants | `UPPER_SNAKE_CASE` | `MAX_VOLTAGE_RATIO`, `G_MPS2` |
-| Module files | `camelCase.py` | `motor.py`, `pacejkaR20Tire.py`, `amkDd5.py`, `skidpadAnalysis.py` |
+| Module files | `camelCase.py` | `motorFunctions.py`, `amkDd5.py`, `skidpadAnalysis.py` |
+| A part's class | `<part>Functions.py` in the part's folder | `Motor/motorFunctions.py`, `Inverter/inverterFunctions.py` |
+| A config | the product's name, camelCase, in `Configs/` | `Motor/Configs/amkDd5.py`, `Inverter/Configs/vescSrInverter.py` |
 
-File names are the one place that is not snake_case. Renaming the existing
+File names are the one place that is not snake_case. The car itself keeps
+`Vehicle/VehicleConfig.py` (class `VehicleConfig`), since `Vehicle.Vehicle.Vehicle`
+reads badly. Renaming the existing
 package folders (`Vehicle/Motor/`, ...) is out of scope here; it changes every
 import and is decided separately.
 
@@ -88,8 +92,8 @@ class Motor: ...      # not MotorConfig
 class Inverter: ...   # not InverterConfig
 ```
 
-The constructor takes the part's parameters, validates them, stores them, and
-calls `reset()`. Parameters are never changed after construction. Everything
+The constructor takes the part's parameters, stores them, and calls
+`reset()`. Parameters are never changed after construction. Everything
 that changes while the simulation runs is state, and `reset()` creates all of
 it. Reading `__init__` and `reset()` tells you everything the part owns.
 
@@ -132,7 +136,7 @@ Every part has the same three methods, with the same meaning:
 
 | Method | Does | Returns |
 |---|---|---|
-| `__init__(**parameters)` | validate and store parameters, then `reset()` | |
+| `__init__(**parameters)` | store parameters, then `reset()` | |
 | `reset(**initial_state)` | put every state attribute back to its starting value | `None` |
 | `step(*, inputs..., dt_s)` | advance exactly `dt_s` seconds | `None` |
 
@@ -163,7 +167,7 @@ and each attribute's docstring entry says which one it is:
 
 | Kind | Meaning | Examples |
 |---|---|---|
-| **State** | the value at the end of the step | `speed_radps`, `soc_fraction`, `winding_temp_C`, `is_shutdown` |
+| **State** | the value at the end of the step | `speed_radps`, `soc_fraction`, `thermal.temp_C`, `is_shutdown` |
 | **Flow** | the average over the whole step | `torque_Nm`, `copper_loss_W`, `dc_current_A`, `heat_W` |
 
 A flow is never "the last substep". If a part substeps internally, it averages
@@ -180,9 +184,15 @@ Further rules:
 - **One owner per quantity.** A value is stored in one place. Other code reads
   it there; it is not copied onto a second object under a new name.
 - **No trivial getters.** Read `motor.torque_Nm`, not `motor.getTorque_Nm()`.
-  Use a method only when it computes something from its arguments
-  (`tire.peak_lateral_N(normal_load_N)`), or a read-only `@property` when a
-  value is derived from state.
+- **No `@property`.** Reading an attribute never runs code behind the scenes:
+  - a value worked out only from parameters is computed once in `__init__`
+    and stored as a plain attribute (`car.mass_kg`, `car.driveline_inertia_kgm2`);
+  - a value worked out from changing state is a method, called with `()`, so
+    the brackets show it's computed on every call (`car.motor_speed_radps()`,
+    `motor.electrical_angle_rad()`), and so is one that takes arguments
+    (`tire.peak_lateral_N(normal_load_N)`);
+  - a value that only copies another part's is not repeated: read it where it
+    lives (`motor.thermal.temp_C`).
 - **Lists are replaced, never mutated in place.** `step` assigns a new list
   (`self.torque_Nm = [...]`) so a caller who kept the old list keeps the old
   values.
@@ -192,8 +202,8 @@ Further rules:
 ## 5. Interchangeable parts
 
 Parts that can be swapped (tires, chassis models) share an interface written
-as a `typing.Protocol` in one module. A model that doesn't match fails when
-it's selected, not halfway through a run.
+as a `typing.Protocol` in one module, so the shared methods and their
+arguments are written down in one place.
 
 ```python
 class Tire(Protocol):
@@ -222,14 +232,12 @@ All parts use the same axes (ISO vehicle frame):
 A model whose source data uses a different convention converts it inside its
 own code, with a comment saying so, so every caller sees the shared convention.
 
-## 6. Validation and errors
+## 6. No argument checks
 
-- `__init__` checks every parameter and raises `ValueError` naming the
-  parameter and the bad value: `f"pole_count must be > 0, got {pole_count}"`.
-- `step` rejects non-finite inputs (`math.isfinite`). A NaN must stop the run
-  where it enters, not three parts later.
-- A physically impossible result (SOC outside 0..1) raises rather than clamps,
-  unless clamping is the modeled behavior and the comment says so.
+Parts don't check their parameters or inputs: no `if ...: raise ValueError`
+in `__init__` or `step`, and no tests that only expect such an error. A bad
+value fails wherever Python itself fails on it. Keep the code to the physics
+and the wiring.
 
 ## 7. Documentation
 
@@ -270,11 +278,10 @@ suite passing after each commit.
 
 ### Order
 
-1. **Motor and Inverter.** Done: `Vehicle/Motor/motor.py` (`Motor`,
-   `WindingThermal`), `Vehicle/Inverter/inverter.py` (`Inverter`), configs
+1. **Motor and Inverter.** Done: `Vehicle/Motor/motorFunctions.py` (`Motor`,
+   `WindingThermal`), `Vehicle/Inverter/inverterFunctions.py` (`Inverter`), configs
    `Motor/Configs/amkDd5.py` (`amk_dd5()`) and `Inverter/Configs/vescSrInverter.py`
-   (`vesc_sr_inverter(motor)`). The car's own API (`update`, `advance`,
-   `getTorqueFeedback_Nm`) stays until step 4.
+   (`vesc_sr_inverter(motor)`).
    One behavior change: each period the motor runs first and the inverter
    samples at the end of it, so a new current request reaches the motor one
    38 µs period later, as on the VESC. Otherwise the results match the old code
@@ -282,8 +289,13 @@ suite passing after each commit.
 2. **Battery and BMS.**
 3. **Brakes, VCU, longitudinal chassis, tires** (adds the `Tire` protocol and
    fixes `PacejkaR20TireConfig.calculateForces` not accepting `dt_s`).
-4. **The electrical car** (`VehicleConfig`), which then only wires parts
-   together.
+4. **The electrical car.** Done ahead of steps 2 and 3: `VehicleConfig` keeps
+   its name (in `Vehicle/VehicleConfig.py`). One `step(*, dt_s, ...)` replaces
+   `update()` and `advance()` (any whole number of control periods), the
+   car-level getters became attributes computed once or methods, and per-motor
+   values are read from the parts. It still calls the battery, BMS, brakes and chassis through their old
+   methods until those parts migrate; their `reset()` is added then. No behavior
+   change.
 5. **The planar car**, steering, aero, driver, rear TV and the simulation
    runners.
 
@@ -300,11 +312,11 @@ it, rather than keeping long-lived aliases here.
 
 | Now | Becomes |
 |---|---|
-| `MotorConfig` (`MotorConfig.py`) | `Motor` (`motor.py`) ✓ |
-| `InverterConfig` (`InverterConfig.py`) | `Inverter` (`inverter.py`) ✓ |
+| `MotorConfig` (`MotorConfig.py`) | `Motor` (`motorFunctions.py`) ✓ |
+| `InverterConfig` (`InverterConfig.py`) | `Inverter` (`inverterFunctions.py`) ✓ |
 | `amk_dd5` instance (`amk_dd5.py`) | `amk_dd5()` (`amkDd5.py`) ✓ |
 | `vesc_srinverter` instance (`vesc_srinverter.py`) | `vesc_sr_inverter(motor)` (`vescSrInverter.py`) ✓ |
-| `motor.id`, `iq`, `Te`, `wm`, `theta_m`, `P_copper`, `T_winding_C` | `d_current_A`, `q_current_A`, `torque_Nm`, `speed_radps`, `angle_rad`, `copper_loss_W`, `winding_temp_C` ✓ |
+| `motor.id`, `iq`, `Te`, `wm`, `theta_m`, `P_copper`, `T_winding_C` | `d_current_A`, `q_current_A`, `torque_Nm`, `speed_radps`, `angle_rad`, `copper_loss_W`, `thermal.temp_C` ✓ |
 | `motor.update_from_phase_voltages`, `set_wm`, `turnOff` | `motor.step(phase_voltages_V=..., speed_radps=..., dt_s=...)`, `None` voltages = off ✓ |
 | `inverter.updateCurrentControl`, `measureCurrents`, `updatePower`, `turnOff` | `inverter.step(...)`, bus voltage 0 = off ✓ |
 | `inverter.updateVoltage`, `updateSwitching`, `getCarrier` | `modulate(...)`, `switch(...)`, `carrier(...)` ✓ |
@@ -320,9 +332,16 @@ it, rather than keeping long-lived aliases here.
 | `TorqueLimitConfig` | `TorqueLimits` |
 | `AeroConfig`, `SteeringConfig` | `Aero`, `Steering` |
 | `SkidPadDriverConfig` | `SkidpadDriver` |
-| `VehicleConfig` | `ElectricalCar` |
+| `VehicleConfig` (`VehicleConfig.py`) | keeps its name ✓ |
 | `SkidPadConfig` + `PlanarChassis.derivatives` | `PlanarCar` |
-| `update(...)`, `updateCurrentControl(...)` | `step(..., dt_s)` |
+| `update(...)`, `updateCurrentControl(...)` | `step(..., dt_s)` (✓ car, motor, inverter) |
+| `car.update(apps, ...)`, `car.advance(duration_s, ...)` | `car.step(dt_s=..., apps_percent=..., ...)` ✓ |
+| `car.getMotorSpeed_radps()`, `getControlPeriod_s()`, `getMass_kg()`, `getDrivelineInertia_kgm2()`, `getWheelCount()` | `motor_speed_radps()`, and attributes `control_period_s`, `mass_kg`, `driveline_inertia_kgm2`, `wheel_count` ✓ |
+| `car.getTorqueFeedback_Nm()`, `car.torque_feedback_Nm` | `[motor.torque_Nm for motor in car.motors]` ✓ |
+| `car.getInverterDcCurrents_A()` | `[inverter.dc_current_A for inverter in car.inverters]` ✓ |
+| `car.last_current_request_A`, `car.num_motors` | `car.current_commands_A`, `car.motor_count` ✓ |
+| `VehicleConfig(vehicle_mass_kg=..., axel=..., driver=..., num_motors=...)` | `VehicleConfig(mass_without_battery_kg=..., ...)`, no axel/driver, count from `motors` ✓ |
+| shared `SR18` object | `create_sr18()` ✓ |
 | `getTorqueFeedback_Nm()`, `getSpeed_mps()`, ... | attributes `torque_Nm`, `speed_mps`, ... |
 | `isShutdown()`, `isAtGripLimit()` | attributes `is_shutdown`, `is_at_grip_limit` |
 | `calculateForces(Fz, k, a)` | `forces(normal_load_N=..., slip_ratio=..., slip_angle_rad=..., dt_s=...)` |

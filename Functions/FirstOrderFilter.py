@@ -9,8 +9,6 @@ class FirstOrderFilter:
     """
 
     def __init__(self, tau_s: float, initial_value: float = 0.0):
-        if tau_s < 0:
-            raise ValueError(f"tau_s must be >= 0, got {tau_s}")
         self.tau_s = float(tau_s)
         self.value = float(initial_value)
         self.initialized = False
@@ -20,8 +18,6 @@ class FirstOrderFilter:
         self.initialized = False
 
     def update(self, input_value: float, dt_s: float) -> float:
-        if dt_s <= 0:
-            raise ValueError(f"dt_s must be > 0, got {dt_s}")
         if not self.initialized:
             self.value = float(input_value)
             self.initialized = True

@@ -89,8 +89,8 @@ def simulate(scenario):
         motor.step(phase_voltages_V=inverter.phase_voltages_V, speed_radps=speed_radps, dt_s=period_s)
         inverter.step(current_request_A=getRequest_A(scenario, t),
                       d_current_A=motor.average_d_current_A, q_current_A=motor.average_q_current_A,
-                      electrical_speed_radps=motor.electrical_speed_radps,
-                      electrical_angle_rad=motor.electrical_angle_rad,
+                      electrical_speed_radps=motor.electrical_speed_radps(),
+                      electrical_angle_rad=motor.electrical_angle_rad(),
                       motor_power_W=motor.electrical_power_W, bus_voltage_V=bus_voltage_V, dt_s=period_s)
         battery.update(inverter.dc_current_A, period_s)
 

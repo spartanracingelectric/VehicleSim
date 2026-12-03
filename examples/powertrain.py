@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 import numpy as np
-from Vehicle.MainConfigs.SR18 import create_sr18
+from Vehicle.VehicleConfigs.SR18 import create_sr18
 from Data.plot import plotAcceleration
 from Vehicle.Simulation.scenario import Scenario, runScenario
 from Vehicle.Simulation.pedals import ramp

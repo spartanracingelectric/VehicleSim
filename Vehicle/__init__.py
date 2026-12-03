@@ -2,14 +2,14 @@
 
 
 def create_sr18():
-    """Fresh four-motor electrical car, connected to the longitudinal chassis."""
-    from Vehicle.MainConfigs.SR18 import create_sr18 as create
+    """Fresh four-motor electrical car on the four-wheel chassis."""
+    from Vehicle.VehicleConfigs.SR18 import create_sr18 as create
     return create()
 
 
 def create_skidpad():
     """Fresh planar car with four wheel-torque inputs and independent wheel states."""
-    from Vehicle.MainConfigs.SR18_skidpad import create_skidpad as create
+    from Vehicle.VehicleConfigs.SR18_skidpad import create_skidpad as create
     return create()
 
 

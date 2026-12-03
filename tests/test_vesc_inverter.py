@@ -1,10 +1,9 @@
 import numpy as np
-from copy import deepcopy
 from types import SimpleNamespace
 from Vehicle.Inverter.Configs.vescSrInverter import vesc_sr_inverter
 from Vehicle.Motor.Configs.amkDd5 import amk_dd5
 from Vehicle.Battery.Configs.sr17 import sr17
-from Vehicle.MainConfigs.SR18 import create_sr18
+from Vehicle.VehicleConfigs.SR18 import create_sr18
 
 # run: python -m tests.test_vesc_inverter from the repo root
 # the VESC firmware's limits and settings on the AMK on a dyno: current and battery current limits,
@@ -27,7 +26,7 @@ def main():
 def simulate(speed_rpm, current_request_A, duration_s=0.05, initial_soc=0.9, **inverter_settings):
     motor = amk_dd5()
     inverter = vesc_sr_inverter(motor, **inverter_settings)
-    battery = deepcopy(sr17)
+    battery = sr17()
     battery.save_history = False
     battery.reset(initial_soc=initial_soc)
 
@@ -110,7 +109,7 @@ def test_vehicle_control_period():
     vehicle = create_sr18()
     assert np.isclose(vehicle.control_period_s, 1 / 26000)
     vehicle.step(dt_s=0.01, current_request_A=40.0)
-    assert vehicle.chassis.getSpeed_mps() > 0
+    assert vehicle.chassis.speed_mps > 0
     print(f"SR18: 10 ms at 40 A -> {[motor.torque_Nm for motor in vehicle.motors]} Nm (FL, FR, RL, RR)")
 
 if __name__ == "__main__":

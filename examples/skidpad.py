@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from pathlib import Path
 
-from Vehicle.MainConfigs.SR18_skidpad import SR18_skidpad
+from Vehicle.VehicleConfigs.SR18_skidpad import SR18_skidpad
 from Vehicle.VCU.Configs.reartv1 import reartv1
 from Vehicle.Driver.SkidPadDriverConfig import SkidPadDriverConfig
 from Vehicle.Simulation.skidpad import runSkidpad

@@ -38,7 +38,7 @@ models remain available by explicit selection, not accidental directory order.
 | `pytest.ini` | `[tool.pytest.ini_options]` in `pyproject.toml` |
 
 Old test and example paths intentionally stop being public imports. Update local
-scripts using the table above. Existing `Vehicle.MainConfigs` model-object
+scripts using the table above. Existing `Vehicle.VehicleConfigs` model-object
 imports still work, and the old chassis steering import forwards to the single
 supported steering implementation.
 

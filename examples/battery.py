@@ -78,7 +78,7 @@ def main():
     args = parser.parse_args()
 
     sim = SimRunner(
-        sr17,
+        sr17(),
         args.power_kw,
         args.duration_s,
         args.dt_s,

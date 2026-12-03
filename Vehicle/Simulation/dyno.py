@@ -1,5 +1,4 @@
 from types import SimpleNamespace
-from copy import deepcopy
 
 import numpy as np
 
@@ -66,7 +65,7 @@ def getRequest_A(scenario, time_s):
 def simulate(scenario):
     motor = amk_dd5()
     inverter = vesc_sr_inverter(motor)
-    battery = deepcopy(sr17)
+    battery = sr17()
     battery.save_history = False
     battery.reset(initial_soc=scenario.initial_soc)
 

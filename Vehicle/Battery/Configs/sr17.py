@@ -25,11 +25,8 @@ parallel_cells = 3
 specific_heat_jpkgk = 900.0      # joules per kilogram kelvin
 thermal_resistance_kpw = None    # kelvin per watt
 
-# sensor offsets
-cell_voltage_offsets_mV = [0.0] * series_cells
-temperature_offsets_C = [0.0] * (
-    num_modules * thermistors_per_module
-)
+# sensor offsets: the pack's fake reading errors, 0 = perfect sensors (the per-cell and per-thermistor lists are
+# made fresh for each pack in sr17())
 hv_sense_offset_V = 0.0
 
 # starting state
@@ -130,38 +127,43 @@ test_data = [
     (1.000, 4.040),
 ]
 
-# turn the 5a test voltages into no-load voltages
-jp50p1 = Cell(
-    capacity_ah=5.0,
-    nominal_voltage_v=3.6,
-    internal_resistance_ohm=cell_resistance_ohm,
-    max_discharge_current_a=125.0,
-    ocv_soc=[row[0] for row in test_data],
-    ocv_voltage_v=[
-        estimateOpenCircuitVoltage_V(
-            row[1],
-            test_current_A,
-            cell_resistance_ohm,
-        )
-        for row in test_data
-    ],
-)
+def jp50p1():
+    """A new JP50P1 cell. The 5 A discharge test voltages are turned into no-load voltages."""
+    return Cell(
+        capacity_ah=5.0,
+        nominal_voltage_v=3.6,
+        internal_resistance_ohm=cell_resistance_ohm,
+        max_discharge_current_a=125.0,
+        ocv_soc=[row[0] for row in test_data],
+        ocv_voltage_v=[
+            estimateOpenCircuitVoltage_V(
+                row[1],
+                test_current_A,
+                cell_resistance_ohm,
+            )
+            for row in test_data
+        ],
+    )
 
-# sr17 battery pack
-sr17 = TractiveBatteryPack(
-    mass_kg=50.8,
-    cell=jp50p1,
-    series_cells=series_cells,
-    parallel_cells=parallel_cells,
-    specific_heat_jpkgk=specific_heat_jpkgk,
-    thermal_resistance_kpw=thermal_resistance_kpw,
-    num_modules=num_modules,
-    cells_per_module=cells_per_module,
-    thermistors_per_module=thermistors_per_module,
-    cell_voltage_offsets_mV=cell_voltage_offsets_mV,
-    temperature_offsets_C=temperature_offsets_C,
-    hv_sense_offset_V=hv_sense_offset_V,
-    initial_soc=initial_soc,
-    initial_temp_C=initial_temp_C,
-    ambient_temp_C=ambient_temp_C,
-)
+
+def sr17(**overrides):
+    """A new SR17 battery pack (the one SR18 runs). Keyword arguments replace parameters below."""
+    parameters = dict(
+        mass_kg=140 * 0.45359237,    # 140 lb = 63.5 kg, the pack as weighed (was 50.8 kg)
+        cell=jp50p1(),
+        series_cells=series_cells,
+        parallel_cells=parallel_cells,
+        specific_heat_jpkgk=specific_heat_jpkgk,
+        thermal_resistance_kpw=thermal_resistance_kpw,
+        num_modules=num_modules,
+        cells_per_module=cells_per_module,
+        thermistors_per_module=thermistors_per_module,
+        cell_voltage_offsets_mV=[0.0] * series_cells,
+        temperature_offsets_C=[0.0] * (num_modules * thermistors_per_module),
+        hv_sense_offset_V=hv_sense_offset_V,
+        initial_soc=initial_soc,
+        initial_temp_C=initial_temp_C,
+        ambient_temp_C=ambient_temp_C,
+    )
+    parameters.update(overrides)
+    return TractiveBatteryPack(**parameters)

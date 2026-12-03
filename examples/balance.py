@@ -19,6 +19,7 @@ TV variants: off, inside_cut, inside_cut_cap (r_ref capped at 0.95*ay_lim/u), or
 Left turns only (tests/test_skidpad_runner.py shows right is the mirror image).
 Plots, summary.csv and kus_table.csv go to outputs/balance/.
 """
+from Vehicle.Simulation.skidpad import start_state_on_circle
 import argparse
 import csv
 import math
@@ -79,13 +80,13 @@ def runJob(spec):
 
     if kind == "cr_ramp":                                   # U1 / O1
         driver = sim.circleDriver(car, lambda t: 6.0 + 0.25 * t)
-        x0, c = car.getStartStateOnCircle(6.0, R, "left")
+        x0, c = start_state_on_circle(car, 6.0, R, "left")
         return sim.runManeuver(car, driver, tv, 40.0, x0, c, R)
 
     if kind == "fixed_ramp":                                # U2
         steer = L / R
         driver = sim.fixedDriver(car, lambda t: 5.0 + 0.4 * t, lambda t: steer)
-        x0, c = car.getStartStateOnCircle(5.0, R, "left")
+        x0, c = start_state_on_circle(car, 5.0, R, "left")
         return sim.runManeuver(car, driver, tv, 25.0, x0, c, R)
 
     if kind == "steer_ramp":                                # U3
@@ -94,7 +95,7 @@ def runJob(spec):
         rate = math.radians(U3_RATE_DEG_S)
         top = math.radians(U3_MAX_DEG)
         driver = sim.fixedDriver(car, lambda t: u, lambda t: min(d0 + rate * t, top))
-        x0, _ = car.getStartStateOnCircle(u, L / math.tan(d0), "left")
+        x0, _ = start_state_on_circle(car, u, L / math.tan(d0), "left")
         return sim.runManeuver(car, driver, tv, (U3_MAX_DEG - 1.0) / U3_RATE_DEG_S, x0,
                                stop_on_radius_error=False)
 
@@ -117,7 +118,7 @@ def runJob(spec):
             driver = sim.fixedDriver(car, lambda t: u, lambda t: d_ss)
         else:
             driver = sim.circleDriver(car, lambda t: u)
-        x0, c = car.getStartStateOnCircle(u, R, "left")
+        x0, c = start_state_on_circle(car, u, R, "left")
         dist = makeDisturbance(car, spec["event"], spec["severity"])
         return sim.runManeuver(car, driver, tv, O2_RUN_S, x0, c, R, disturbance=dist,
                                stop_on_radius_error=spec["driver"] == "circle")

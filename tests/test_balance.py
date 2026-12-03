@@ -1,3 +1,4 @@
+from Vehicle.Simulation.skidpad import start_state_on_circle
 import copy
 import math
 
@@ -15,7 +16,7 @@ R = sim.SKIDPAD_RADIUS_M
 
 def circleRun(car, tv, seconds=2.0, disturbance=None):
     driver = sim.circleDriver(car, lambda t: 6.0 + 0.5 * (t // 4))
-    x0, c = car.getStartStateOnCircle(6.0, R, "left")
+    x0, c = start_state_on_circle(car, 6.0, R, "left")
     return sim.runManeuver(car, driver, tv, seconds, x0, c, R, disturbance=disturbance)
 
 
@@ -48,14 +49,16 @@ def test_per_wheel_tire_goes_to_the_right_wheel():
         def calculateForces(self, Fz_N, slip_ratio, slip_angle_rad):
             return float(self.k), 0.0
 
+        def isAtGripLimit(self):
+            return False
+
     plant = copy.copy(car)
     plant.tire = sim.PerWheelTire([Tagged(k) for k in range(4)])
-    x0, _ = car.getStartStateOnCircle(6.0, R, "left")
-    inputs = {"steer_angles_rad": [0, 0, 0, 0], "wheel_torques_Nm": [0] * 4, "external_yaw_moment_Nm": 0.0,
-              "ax_mps2": 0.0, "ay_mps2": 0.0}
+    x0, _ = start_state_on_circle(car, 6.0, R, "left")
     for _ in range(3):                                    # counter resets every pass
-        _, outputs = sim.perWheelDerivatives(x0, inputs, plant)
-        assert outputs["Fx_N"] == [0.0, 1.0, 2.0, 3.0]
+        _, outputs = sim.perWheelDerivatives(x0, plant, steer_angles_rad=[0] * 4, wheel_torques_Nm=[0] * 4,
+                                             x_acceleration_mps2=0.0, y_acceleration_mps2=0.0)
+        assert outputs["longitudinal_x_forces_N"] == [0.0, 1.0, 2.0, 3.0]
 
 
 def test_scaled_grip_lowers_peak_not_stiffness():
@@ -135,7 +138,7 @@ def test_sub_limit_yaw_kick_settles():
     u = 8.0
     steer = car.wheelbase / R
     driver = sim.fixedDriver(car, lambda t: u, lambda t: steer)
-    x0, c = car.getStartStateOnCircle(u, R, "left")
+    x0, c = start_state_on_circle(car, u, R, "left")
     r = sim.runManeuver(car, driver, sim.CappedRearTV.fromConfig(reartv1, "off"), 4.0, x0, c, R,
                         disturbance=sim.yawRateKick(2.0, 0.3), stop_on_radius_error=False)
     met = an.disturbanceMetrics(r, 2.0, 0.1)
@@ -151,7 +154,7 @@ def test_yaw_moment_pulse_is_mostly_damped_by_the_tires():
     car = create_skidpad()
     steer = car.wheelbase / R
     driver = sim.fixedDriver(car, lambda t: 8.0, lambda t: steer)
-    x0, c = car.getStartStateOnCircle(8.0, R, "left")
+    x0, c = start_state_on_circle(car, 8.0, R, "left")
     r = sim.runManeuver(car, driver, sim.CappedRearTV.fromConfig(reartv1, "off"), 3.0, x0, c, R,
                         disturbance=sim.yawKick(2.0, 345.0), stop_on_radius_error=False)
     assert an.disturbanceMetrics(r, 2.0, 0.1)["yaw_overshoot_radps"] < 0.15

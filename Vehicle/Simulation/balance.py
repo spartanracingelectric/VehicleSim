@@ -1,7 +1,7 @@
 """Understeer / oversteer maneuvers on the planar car, layered over the existing skidpad pieces.
 
-Nothing in here edits the existing runtime. It imports the plant (PlanarChassis.derivatives
-through rk4Step), the skidpad driver and the rear TV controller, and adds:
+Nothing in here edits the existing runtime. It imports the plant (chassisFunctions.derivatives
+through rk4_step), the skidpad driver and the rear TV controller, and adds:
 
   CappedRearTV      rear TV whose yaw reference is capped at the friction limit ay_max/u
   runManeuver       runSkidpad's tick loop + disturbances, any start state, optional circle stop
@@ -21,9 +21,10 @@ import math
 
 import numpy as np
 
-from Functions.rk4 import rk4Step
-from Vehicle.Chassis.PlanarChassis import derivatives
+from Functions.rk4 import rk4_step
+from Vehicle.Chassis.chassisFunctions import derivatives
 from Vehicle.Driver.SkidPadDriverConfig import SkidPadDriverConfig
+from Vehicle.Motor.Configs.amk_limits import amk_limits
 from Vehicle.VCU.RearTVConfig import RearTVConfig
 
 SKIDPAD_RADIUS_M = 9.125
@@ -85,7 +86,11 @@ class PerWheelTire:
     def calculateForces(self, Fz_N, slip_ratio, slip_angle_rad):
         tire = self.tires[self.calls % 4]
         self.calls += 1
+        self.last_tire = tire
         return tire.calculateForces(Fz_N, slip_ratio, slip_angle_rad)
+
+    def isAtGripLimit(self):              # the tire of the wheel that was just asked for its forces
+        return self.last_tire.isAtGripLimit()
 
     def __getattr__(self, name):          # radius_m, peaks, ... come from the FL tire
         if name == "tires":
@@ -93,9 +98,9 @@ class PerWheelTire:
         return getattr(self.tires[0], name)
 
 
-def perWheelDerivatives(x, inputs, car):
+def perWheelDerivatives(state, car, **inputs):
     car.tire.calls = 0
-    return derivatives(x, inputs, car)
+    return derivatives(state, car, **inputs)
 
 
 def scaledGripTire(tire, scale):
@@ -179,11 +184,14 @@ def straightStartState(car, speed_mps):
 # ---------------------------------------------------------------- runner
 
 def runManeuver(car, driver, tv, run_time_s, x0, center_m=None, radius_m=None, disturbance=None,
-                stop_on_radius_error=True, dt_s=0.0005, control_period_s=0.01):
+                stop_on_radius_error=True, dt_s=0.0005, control_period_s=0.01, limits=None):
     """runSkidpad's tick loop (same order, same log channels) plus:
     disturbance(t), any start state x0, and the 2 m circle stop only when asked and a centre is given.
+    limits: the motors' torque curve and the 80 kW cap on the wheel torques (the AMK's by default).
     Extra channels: tire_util[4], r_ref_raw_radps, base_torque_Nm, disturbance_yaw_moment_Nm,
     disturbance_active."""
+    if limits is None:
+        limits = amk_limits
     x = list(x0)
     t = 0.0
     ax, ay = 0.0, 0.0
@@ -205,7 +213,7 @@ def runManeuver(car, driver, tv, run_time_s, x0, center_m=None, radius_m=None, d
         torques, yaw_moment = tv.update(x, delta, base_torque, control_period_s)
         if "wheel_torque_add_Nm" in d:
             torques = [T + extra for T, extra in zip(torques, d["wheel_torque_add_Nm"])]
-        torques = car.limits.capWheelTorques_Nm(torques, x[6:10])
+        torques = limits.capWheelTorques_Nm(torques, x[6:10])
         kick = d.get("yaw_moment_Nm", 0.0)
 
         if "tires" in d:
@@ -216,23 +224,16 @@ def runManeuver(car, driver, tv, run_time_s, x0, center_m=None, radius_m=None, d
         else:
             plant, f, tires = car, derivatives, [car.tire] * 4
 
-        inputs = {
-            "steer_angles_rad": [d_FL, d_FR, 0.0, 0.0],
-            "wheel_torques_Nm": torques,
-            "external_yaw_moment_Nm": yaw_moment + kick,
-            "ax_mps2": ax,
-            "ay_mps2": ay,
-        }
-
         for step in range(steps_per_tick):
-            x, outputs = rk4Step(x, inputs, plant, dt_s, f=f)
-            inputs["ax_mps2"] = outputs["ax_mps2"]
-            inputs["ay_mps2"] = outputs["ay_mps2"]
-            ax, ay = inputs["ax_mps2"], inputs["ay_mps2"]
+            x, outputs = rk4_step(x, plant, dt_s, derivatives_function=f, steer_angles_rad=[d_FL, d_FR, 0.0, 0.0],
+                                  wheel_torques_Nm=torques, external_yaw_moment_Nm=yaw_moment + kick,
+                                  x_acceleration_mps2=ax, y_acceleration_mps2=ay)
+            # the load transfer in the next step uses this step's accelerations
+            ax, ay = outputs["x_acceleration_mps2"], outputs["y_acceleration_mps2"]
 
         inside = 2 if delta > 0 else 3
         outside = 3 if delta > 0 else 2
-        tv_yaw_moment = (outputs["Fx_N"][outside] - outputs["Fx_N"][inside]) * rear_half_track
+        tv_yaw_moment = (outputs["longitudinal_x_forces_N"][outside] - outputs["longitudinal_x_forces_N"][inside]) * rear_half_track
         motor_power = sum(torques[i] * x[6 + i] for i in range(4))
 
         if center_m is not None and radius_m is not None:
@@ -261,13 +262,13 @@ def runManeuver(car, driver, tv, run_time_s, x0, center_m=None, radius_m=None, d
             "tv_yaw_moment_Nm": tv_yaw_moment,
             "motor_power_W": motor_power,
             "wheel_torques_Nm": list(torques),
-            "Fz_N": list(outputs["Fz_N"]),
-            "Fx_N": list(outputs["Fx_N"]),
-            "Fy_N": list(outputs["Fy_N"]),
+            "Fz_N": list(outputs["tire_loads_N"]),
+            "Fx_N": list(outputs["longitudinal_x_forces_N"]),
+            "Fy_N": list(outputs["lateral_y_forces_N"]),
             "slip_ratios": list(outputs["slip_ratios"]),
             "slip_angles_rad": list(outputs["slip_angles_rad"]),
-            "tire_util": [tireUtilization(tires[i], outputs["Fz_N"][i], outputs["Fx_N"][i],
-                                          outputs["Fy_N"][i]) for i in range(4)],
+            "tire_util": [tireUtilization(tires[i], outputs["tire_loads_N"][i], outputs["longitudinal_x_forces_N"][i],
+                                          outputs["lateral_y_forces_N"][i]) for i in range(4)],
             "radius_error_m": radius_error,
         })
 

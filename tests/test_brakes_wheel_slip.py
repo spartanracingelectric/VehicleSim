@@ -1,4 +1,4 @@
-"""Tests for the brakes (Vehicle/Brake/BrakeConfig.py) and the wheel slip chassis (Vehicle/Chassis/ChassisConfig.py).
+"""Tests for the brakes (Vehicle/Brake/BrakeConfig.py) and the wheel slip in the chassis (Vehicle/Chassis/chassisFunctions.py).
 
 NOTE: These test cases are AI-generated on purpose, as an independent check on the hand-written model.
 
@@ -11,7 +11,10 @@ import pytest
 
 from Functions.constants import G_MPS2
 from Vehicle.Brake.BrakeConfig import BrakeConfig
-from Vehicle.Chassis.ChassisConfig import ChassisConfig
+from Vehicle.Aero.AeroConfig import AeroConfig
+from Vehicle.Chassis.Configs.sr18Chassis import sr18_chassis
+from Vehicle.VehicleConfigs.SR18 import GEAR_RATIO
+from Vehicle.Motor.Configs.amkDd5 import amk_dd5
 from Vehicle.Tire.Configs.tire1 import tire1
 from Vehicle.Tire.Configs.tire1_mf import tire1_mf
 from Vehicle.Simulation.scenario import Scenario, runScenario
@@ -19,6 +22,8 @@ from Vehicle.Simulation.pedals import hold, steps
 
 TIRES = [tire1, tire1_mf]
 TIRE_IDS = ["dugoff", "magic_formula"]
+
+SR18_DRIVELINE_INERTIA_KGM2 = amk_dd5().rotor_inertia_kgm2 * GEAR_RATIO ** 2    # an AMK rotor felt at the wheel
 
 
 def make_brake(**overrides):
@@ -40,7 +45,7 @@ class TestBrake:
     def test_no_pedal_no_torque(self):
         brake = make_brake()
         brake.update(0.0)
-        assert brake.getFrontWheelTorque_Nm() == 0.0 and brake.getRearWheelTorque_Nm() == 0.0
+        assert brake.getWheelTorques_Nm()[0] == 0.0 and brake.getWheelTorques_Nm()[2] == 0.0
 
     def test_matches_the_hydraulics_by_hand(self):
         brake = make_brake()
@@ -50,25 +55,25 @@ class TestBrake:
         rear_pressure = push_rod_N * 0.35 / area(0.015875)
         assert brake.getFrontPressure_Pa() == pytest.approx(front_pressure)
         assert brake.getRearPressure_Pa() == pytest.approx(rear_pressure)
-        assert brake.getFrontWheelTorque_Nm() == pytest.approx(2 * 0.45 * front_pressure * 2 * area(0.025) * 0.085)
-        assert brake.getRearWheelTorque_Nm() == pytest.approx(2 * 0.45 * rear_pressure * 1 * area(0.022) * 0.080)
+        assert brake.getWheelTorques_Nm()[0] == pytest.approx(2 * 0.45 * front_pressure * 2 * area(0.025) * 0.085)
+        assert brake.getWheelTorques_Nm()[2] == pytest.approx(2 * 0.45 * rear_pressure * 1 * area(0.022) * 0.080)
 
     def test_torque_is_linear_in_pedal_and_capped_at_100(self):
         brake = make_brake()
         brake.update(25.0)
-        quarter = brake.getFrontWheelTorque_Nm()
+        quarter = brake.getWheelTorques_Nm()[0]
         brake.update(100.0)
-        full = brake.getFrontWheelTorque_Nm()
+        full = brake.getWheelTorques_Nm()[0]
         brake.update(150.0)
         assert full == pytest.approx(4 * quarter)
-        assert brake.getFrontWheelTorque_Nm() == pytest.approx(full)
+        assert brake.getWheelTorques_Nm()[0] == pytest.approx(full)
         brake.update(-10.0)
-        assert brake.getFrontWheelTorque_Nm() == 0.0
+        assert brake.getWheelTorques_Nm()[0] == 0.0
 
     def test_bias_moves_torque_between_axles(self):
         all_front = make_brake(front_bias=1.0)
         all_front.update(50.0)
-        assert all_front.getRearWheelTorque_Nm() == 0.0 and all_front.getFrontWheelTorque_Nm() > 0
+        assert all_front.getWheelTorques_Nm()[2] == 0.0 and all_front.getWheelTorques_Nm()[0] > 0
 
 
 # ---------------------------------------------------------------- chassis on its own (no powertrain)
@@ -77,76 +82,82 @@ DT_S = 1e-4
 STOPPED_MPS = 1e-3    # the last bit of speed fades out smoothly (min_slip_speed_mps), under 1 mm/s is stopped
 
 
-def make_chassis(speed_mps=0.0):
-    chassis = ChassisConfig(drag_area_m2=0.0, rolling_resistance_coeff=0.0, wheelbase_m=1.53924, cg_height_m=0.3129,
-                            rear_weight_fraction=0.509, wheel_inertia_kgm2=0.225)
-    chassis.speed_mps = speed_mps
+# the SR18 chassis with no drag or rolling resistance, so only the tires and brakes act on it
+def make_chassis(tire, speed_mps=0.0):
+    chassis = sr18_chassis(mass_kg=MASS_KG, driveline_inertia_kgm2=SR18_DRIVELINE_INERTIA_KGM2, tire=tire,
+                           cg_height=0.3129, rolling_resistance=0.0,
+                           aero=AeroConfig(lift_area_m2=0.0, drag_area_m2=0.0, rear_downforce_fraction=0.5))
+    chassis.reset(speed_mps=speed_mps)
     return chassis
 
 
-def run_chassis(chassis, tire, seconds, wheel_torque_Nm=0.0, front_brake_Nm=0.0, rear_brake_Nm=0.0):
+# straight line: the same drive torque on all four wheels, the brakes per axle.
+# history rows: car speed, FL and RL wheel speeds, FL and RL slip ratios
+def run_chassis(chassis, seconds, wheel_torque_Nm=0.0, front_brake_Nm=0.0, rear_brake_Nm=0.0):
     history = []
     for _ in range(round(seconds / DT_S)):
-        chassis.update(wheel_torque_Nm, front_brake_Nm, rear_brake_Nm, 0.038, MASS_KG, tire, DT_S)
-        history.append((chassis.speed_mps, chassis.front_wheel_speed_radps, chassis.rear_wheel_speed_radps,
-                        chassis.front_slip_ratio, chassis.rear_slip_ratio))
+        chassis.step(drive_torques_Nm=[wheel_torque_Nm] * 4,
+                     brake_torques_Nm=[front_brake_Nm, front_brake_Nm, rear_brake_Nm, rear_brake_Nm], dt_s=DT_S)
+        history.append((chassis.speed_mps, chassis.wheel_speeds_radps[0], chassis.wheel_speeds_radps[2],
+                        chassis.slip_ratios[0], chassis.slip_ratios[2]))
     return history
 
 
 @pytest.mark.parametrize("tire", TIRES, ids=TIRE_IDS)
 class TestChassis:
     def test_parked_with_no_torque_stays_parked(self, tire):
-        chassis = make_chassis()
-        run_chassis(chassis, tire, 0.2, front_brake_Nm=500.0, rear_brake_Nm=500.0)
-        assert chassis.speed_mps == 0.0 and chassis.front_wheel_speed_radps == 0.0
+        chassis = make_chassis(tire)
+        run_chassis(chassis, 0.2, front_brake_Nm=500.0, rear_brake_Nm=500.0)
+        assert chassis.speed_mps == 0.0 and chassis.wheel_speeds_radps[0] == 0.0
 
     def test_rolling_with_no_torque_has_no_slip_and_keeps_its_speed(self, tire):
-        chassis = make_chassis(speed_mps=20.0)
-        run_chassis(chassis, tire, 0.2)
+        chassis = make_chassis(tire, speed_mps=20.0)
+        run_chassis(chassis, 0.2)
         assert chassis.speed_mps == pytest.approx(20.0)
-        assert chassis.front_slip_ratio == pytest.approx(0.0, abs=1e-9)
+        assert chassis.slip_ratios[0] == pytest.approx(0.0, abs=1e-9)
 
     def test_wheels_start_rolling_with_the_car(self, tire):
-        chassis = make_chassis(speed_mps=15.0)
-        assert chassis.getWheelSpeed_radps(tire.radius_m) == pytest.approx(15.0 / tire.radius_m)
-        run_chassis(chassis, tire, DT_S)
-        assert chassis.front_wheel_speed_radps == pytest.approx(15.0 / tire.radius_m)
+        chassis = make_chassis(tire, speed_mps=15.0)
+        radius_m = chassis.wheel_radius
+        assert chassis.wheel_speeds_radps == pytest.approx([15.0 / radius_m] * 4)
+        run_chassis(chassis, DT_S)
+        assert chassis.wheel_speeds_radps[0] == pytest.approx(15.0 / radius_m)
 
     def test_small_torque_small_slip_and_the_car_speeds_up(self, tire):
-        chassis = make_chassis(speed_mps=10.0)
-        history = run_chassis(chassis, tire, 0.5, wheel_torque_Nm=40.0)
+        chassis = make_chassis(tire, speed_mps=10.0)
+        history = run_chassis(chassis, 0.5, wheel_torque_Nm=40.0)
         assert chassis.speed_mps > 10.0
-        assert 0 < chassis.rear_slip_ratio < 0.05 and not chassis.isTractionLimited()
+        assert 0 < chassis.slip_ratios[2] < 0.05 and not chassis.is_traction_limited
         # rotating wheels soak up some of the push: a < 4 * T / (r m)
         assert (chassis.speed_mps - 10.0) / 0.5 < 4 * 40.0 / (tire.radius_m * MASS_KG)
         assert all(row[0] >= history[0][0] for row in history)
 
     def test_too_much_torque_spins_the_wheels(self, tire):
-        chassis = make_chassis(speed_mps=5.0)
-        run_chassis(chassis, tire, 0.3, wheel_torque_Nm=600.0)
-        assert chassis.front_slip_ratio > 0.3
-        assert chassis.isTractionLimited()
+        chassis = make_chassis(tire, speed_mps=5.0)
+        run_chassis(chassis, 0.3, wheel_torque_Nm=600.0)
+        assert chassis.slip_ratios[0] > 0.3
+        assert chassis.is_traction_limited
 
     def test_hard_brake_locks_the_wheels_and_stops_the_car(self, tire):
-        chassis = make_chassis(speed_mps=20.0)
-        history = run_chassis(chassis, tire, 3.0, front_brake_Nm=2000.0, rear_brake_Nm=2000.0)
+        chassis = make_chassis(tire, speed_mps=20.0)
+        history = run_chassis(chassis, 3.0, front_brake_Nm=2000.0, rear_brake_Nm=2000.0)
         assert chassis.speed_mps < STOPPED_MPS
         assert all(row[1] >= 0.0 and row[2] >= 0.0 for row in history), "a wheel spun backwards"
         assert any(row[3] == -1.0 for row in history), "front never locked"
         assert all(b[0] <= a[0] for a, b in zip(history, history[1:])), "the car sped up while braking"
 
     def test_locked_stop_takes_about_the_sliding_distance(self, tire):
-        chassis = make_chassis(speed_mps=20.0)
-        run_chassis(chassis, tire, 3.0, front_brake_Nm=2000.0, rear_brake_Nm=2000.0)
+        chassis = make_chassis(tire, speed_mps=20.0)
+        run_chassis(chassis, 3.0, front_brake_Nm=2000.0, rear_brake_Nm=2000.0)
         sliding_mu = -tire.calculateForces(1000.0, -1.0, 0.0)[0] / 1000.0    # the tire's own locked-wheel grip
         expected_m = 20.0 ** 2 / (2 * sliding_mu * G_MPS2)
         assert chassis.distance_m == pytest.approx(expected_m, rel=0.1)
 
     def test_braking_moves_load_to_the_front(self, tire):
-        chassis = make_chassis(speed_mps=20.0)
-        run_chassis(chassis, tire, 0.3, front_brake_Nm=200.0, rear_brake_Nm=60.0)
-        assert chassis.front_tire_load_N > chassis.rear_tire_load_N
-        total_N = 2 * (chassis.front_tire_load_N + chassis.rear_tire_load_N)
+        chassis = make_chassis(tire, speed_mps=20.0)
+        run_chassis(chassis, 0.3, front_brake_Nm=200.0, rear_brake_Nm=60.0)
+        assert chassis.tire_loads_N[0] > chassis.tire_loads_N[2]
+        total_N = sum(chassis.tire_loads_N)
         assert total_N == pytest.approx(MASS_KG * G_MPS2)
 
 
@@ -180,9 +191,9 @@ def test_full_car_light_brake_does_not_lock():
 
 
 def test_full_car_runs_on_the_magic_formula_tire():
-    from Vehicle.MainConfigs.SR18 import create_sr18
+    from Vehicle.VehicleConfigs.SR18 import create_sr18
     car = create_sr18()
-    car.tire = tire1_mf
+    car.chassis.tire = tire1_mf
     result = runScenario(Scenario("magic formula part throttle", pedal=hold(30), run_time_s=0.5, vehicle=car))
     assert result.tire_model == "magic_formula"
     assert result.speed_mps[-1] > 0.0
@@ -193,35 +204,35 @@ class TestRegenBlend:
     def test_no_regen_changes_nothing(self):
         brake = make_brake()
         brake.update(40.0)
-        assert brake.getFrontWheelTorque_Nm() == brake.getFrontRequestedTorque_Nm()
-        assert brake.getRearWheelTorque_Nm() == brake.getRearRequestedTorque_Nm()
+        assert brake.getWheelTorques_Nm()[0] == brake.getFrontRequestedTorque_Nm()
+        assert brake.getWheelTorques_Nm()[2] == brake.getRearRequestedTorque_Nm()
 
     def test_regen_takes_over_part_of_the_pedal_request(self):
         brake = make_brake()
         brake.update(40.0)
         requested_front = brake.getFrontRequestedTorque_Nm()
         pressure = brake.getFrontPressure_Pa()
-        brake.update(40.0, regen_torque_Nm=30.0)
-        assert brake.getFrontWheelTorque_Nm() == pytest.approx(requested_front - 30.0)
+        brake.update(40.0, regen_torques_Nm=[30.0] * 4)
+        assert brake.getWheelTorques_Nm()[0] == pytest.approx(requested_front - 30.0)
         assert brake.getFrontPressure_Pa() == pytest.approx(pressure)    # sensor still reads the pedal
-        assert brake.getFrontWheelTorque_Nm() + 30.0 == pytest.approx(requested_front)
+        assert brake.getWheelTorques_Nm()[0] + 30.0 == pytest.approx(requested_front)
 
     def test_friction_never_goes_negative(self):
         brake = make_brake()
-        brake.update(10.0, regen_torque_Nm=10000.0)
-        assert brake.getFrontWheelTorque_Nm() == 0.0 and brake.getRearWheelTorque_Nm() == 0.0
-        brake.update(10.0, regen_torque_Nm=-5.0)    # negative is ignored, regen can't add friction
-        assert brake.getFrontWheelTorque_Nm() == brake.getFrontRequestedTorque_Nm()
+        brake.update(10.0, regen_torques_Nm=[10000.0] * 4)
+        assert brake.getWheelTorques_Nm()[0] == 0.0 and brake.getWheelTorques_Nm()[2] == 0.0
+        brake.update(10.0, regen_torques_Nm=[-5.0] * 4)    # negative is ignored, regen can't add friction
+        assert brake.getWheelTorques_Nm()[0] == brake.getFrontRequestedTorque_Nm()
 
 
 def test_negative_current_request_regens_and_slows_the_car():
-    from Vehicle.MainConfigs.SR18 import create_sr18
+    from Vehicle.VehicleConfigs.SR18 import create_sr18
     coast = create_sr18()
     regen = create_sr18()
     for car in (coast, regen):
+        car.reset(speed_mps=20.0)
         car.battery.save_history = False
         car.battery.reset(initial_soc=0.6)    # a full pack would trip the BMS overvoltage
-        car.chassis.speed_mps = 20.0
     coast.step(dt_s=0.3, current_request_A=0.0)
     regen.step(dt_s=0.3, current_request_A=-60.0)
     assert all(motor.torque_Nm < 0 for motor in regen.motors)
@@ -231,11 +242,11 @@ def test_negative_current_request_regens_and_slows_the_car():
 
 
 def test_regen_replaces_friction_in_the_full_car():
-    from Vehicle.MainConfigs.SR18 import create_sr18
+    from Vehicle.VehicleConfigs.SR18 import create_sr18
     car = create_sr18()
+    car.reset(speed_mps=20.0)
     car.battery.save_history = False
     car.battery.reset(initial_soc=0.6)
-    car.chassis.speed_mps = 20.0
     car.step(dt_s=0.05, current_request_A=-60.0, bps_percent=30.0)
-    assert car.brake.regen_torque_Nm > 0
-    assert car.brake.getFrontWheelTorque_Nm() < car.brake.getFrontRequestedTorque_Nm()
+    assert all(torque_Nm > 0 for torque_Nm in car.brake.regen_torques_Nm)
+    assert car.brake.getWheelTorques_Nm()[0] < car.brake.getFrontRequestedTorque_Nm()

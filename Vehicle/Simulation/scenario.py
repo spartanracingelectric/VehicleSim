@@ -63,21 +63,21 @@ def runScenario(scenario):
     result.bms_sample_period_s = vehicle.bms.sample_period_s
     result.energy_used_kWh = vehicle.battery.discharged_energy_kWh - vehicle.battery.charged_energy_kWh
     result.bms_faults = bmsFaults(vehicle.bms)
-    result.tire_model = vehicle.tire.model_name    # "dugoff" or "magic_formula"
+    result.tire_model = vehicle.chassis.tire.model_name    # "dugoff", "magic_formula" or "pacejka_r20"
     return result
 
 # a fresh copy of the car (so runs can't change each other), started the way the scenario says
 def startCar(scenario):
-    from Vehicle.MainConfigs.SR18 import create_sr18
+    from Vehicle.VehicleConfigs.SR18 import create_sr18
     vehicle = deepcopy(scenario.vehicle) if scenario.vehicle is not None else create_sr18()
     vehicle.battery.save_history = False    # the scenario keeps its own log
     if scenario.start_soc is not None or scenario.start_temp_C is not None:
         vehicle.battery.reset(initial_soc=scenario.start_soc, initial_temp_C=scenario.start_temp_C)
-    vehicle.chassis.speed_mps = scenario.start_speed_kph / 3.6
+    vehicle.chassis.reset(speed_mps=scenario.start_speed_kph / 3.6)
     return vehicle
 
 def isFinished(scenario, vehicle):
-    if scenario.stop_at_distance_m is not None and vehicle.chassis.getDistance_m() >= scenario.stop_at_distance_m:
+    if scenario.stop_at_distance_m is not None and vehicle.chassis.distance_m >= scenario.stop_at_distance_m:
         return True
     return scenario.stop_when is not None and scenario.stop_when(vehicle)
 
@@ -90,16 +90,19 @@ def readCar(vehicle, tick, time_s, apps_percent, bps_percent=0.0):
         "bps_percent": float(bps_percent),
         "front_brake_pressure_Pa": vehicle.brake.getFrontPressure_Pa(),
         "rear_brake_pressure_Pa": vehicle.brake.getRearPressure_Pa(),
-        "front_slip_ratio": vehicle.chassis.getFrontSlipRatio(),
-        "rear_slip_ratio": vehicle.chassis.getRearSlipRatio(),
+        # each axle's two wheels, averaged
+        "front_slip_ratio": float(np.mean(vehicle.chassis.slip_ratios[:2])),
+        "rear_slip_ratio": float(np.mean(vehicle.chassis.slip_ratios[2:])),
+        "slip_ratios": list(vehicle.chassis.slip_ratios),
         "current_request_A": vehicle.vcu.getCurrentRequest_A(),
         "motor_current_A": max(float(np.hypot(m.d_current_A, m.q_current_A)) for m in vehicle.motors),
         # per motor, averaged over the 4 (they all get the same request for now)
         "torque_command_Nm": float(np.mean([inverter.torque_command_Nm for inverter in vehicle.inverters])),
         "torque_feedback_Nm": float(np.mean([motor.torque_Nm for motor in vehicle.motors])),
-        "speed_mps": vehicle.chassis.getSpeed_mps(),
-        "distance_m": vehicle.chassis.getDistance_m(),
-        "motor_rpm": vehicle.motor_speed_radps() * 60 / (2 * np.pi),
+        "speed_mps": vehicle.chassis.speed_mps,
+        "distance_m": vehicle.chassis.distance_m,
+        # the four motors' average, each turning gear_ratio times faster than its wheel
+        "motor_rpm": float(np.mean(vehicle.chassis.wheel_speeds_radps)) * vehicle.gear_ratio * 60 / (2 * np.pi),
         "pack_power_W": vehicle.battery.terminal_power_W,
         "pack_current_A": vehicle.battery.current_A,
         "pack_voltage_V": vehicle.battery.terminal_voltage_V,
@@ -117,9 +120,9 @@ def readCar(vehicle, tick, time_s, apps_percent, bps_percent=0.0):
         "overpower": vehicle.bms.has_overpower_fault(),
         "shutdown": vehicle.bms.isShutdown(),
         "voltage_saturated": any(inverter.is_voltage_saturated for inverter in vehicle.inverters),
-        "traction_limited": vehicle.chassis.isTractionLimited(),
-        "steering_angle_rad": vehicle.chassis.steering_angle_rad,
-        "lateral_velocity_mps": vehicle.chassis.lateral_velocity_mps,
+        "traction_limited": vehicle.chassis.is_traction_limited,
+        "steering_angle_rad": float(np.mean(vehicle.chassis.steer_angles_rad[:2])),    # front road wheels' average
+        "lateral_velocity_mps": vehicle.chassis.lateral_speed_mps,
         "yaw_rate_radps": vehicle.chassis.yaw_rate_radps,
         "heading_rad": vehicle.chassis.heading_rad,
         "x_m": vehicle.chassis.x_m,

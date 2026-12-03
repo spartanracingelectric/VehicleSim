@@ -3,11 +3,16 @@ import math
 import pytest
 
 from Functions.FirstOrderFilter import FirstOrderFilter
-from Vehicle.Chassis.ChassisConfig import ChassisConfig
+from Vehicle.Aero.AeroConfig import AeroConfig
+from Vehicle.Chassis.Configs.sr18Chassis import sr18_chassis
+from Vehicle.VehicleConfigs.SR18 import GEAR_RATIO
+from Vehicle.Motor.Configs.amkDd5 import amk_dd5
 from Vehicle.Chassis.SteeringConfig import SteeringConfig
 from Vehicle.Tire.TireConfig import TireConfig
 from Vehicle.Tire.MagicFormulaTireConfig import MagicFormulaTireConfig
 from Vehicle.VCU.TorqueVectoringConfig import TorqueVectoringConfig
+
+SR18_DRIVELINE_INERTIA_KGM2 = amk_dd5().rotor_inertia_kgm2 * GEAR_RATIO ** 2    # an AMK rotor felt at the wheel
 
 
 def make_dugoff(tau=0.0):
@@ -52,14 +57,14 @@ class TestSteeringAndTorqueVectoring:
         assert right > left
 
     def test_steering_generates_lateral_motion_and_yaw(self):
-        chassis = ChassisConfig(drag_area_m2=0.0, rolling_resistance_coeff=0.0,
-                                wheelbase_m=1.5, cg_height_m=0.3,
-                                rear_weight_fraction=0.5, wheel_inertia_kgm2=0.2)
-        chassis.speed_mps = 15.0
-        tire = make_dugoff()
+        chassis = sr18_chassis(mass_kg=250.0, driveline_inertia_kgm2=SR18_DRIVELINE_INERTIA_KGM2, tire=make_dugoff(),
+                               rolling_resistance=0.0,
+                               aero=AeroConfig(lift_area_m2=0.0, drag_area_m2=0.0, rear_downforce_fraction=0.5))
+        chassis.reset(speed_mps=15.0)
         for _ in range(1000):
-            chassis.update(0.0, 0.0, 0.0, 0.0, 250.0, tire, 1e-4,
-                           steering_angle_rad=math.radians(5.0))
+            chassis.step(drive_torques_Nm=[0.0] * 4, brake_torques_Nm=[0.0] * 4,
+                         steering_angle_rad=math.radians(5.0), dt_s=1e-4)
         assert chassis.yaw_rate_radps > 0.0
         assert chassis.y_m > 0.0
-        assert chassis.steering_angle_rad == pytest.approx(math.radians(5.0))
+        # Ackermann: in a left turn the inside (left) front wheel turns more than the outside one
+        assert chassis.steer_angles_rad[0] > chassis.steer_angles_rad[1] > 0.0

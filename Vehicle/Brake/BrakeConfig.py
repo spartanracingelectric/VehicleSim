@@ -9,7 +9,7 @@ class BrakeConfig:
     #   wheel torque  = 2 pad faces * pad_mu * line pressure * piston area on one side * rotor_radius_m
     #
     # the torque is how hard the brake can grip the rotor, it only ever slows the wheel down to a stop and never
-    # spins it backwards, the chassis does that part (Vehicle/Chassis/ChassisConfig.py)
+    # spins it backwards, the chassis does that part (Vehicle/Chassis/chassisFunctions.py)
     # TODO: hydraulic lag, pad mu changing with temperature, regen (that's the VCU firmware)
     def __init__(self, mass_kg, max_pedal_force_N, pedal_ratio, front_bias,
                  front_master_cylinder_bore_m, rear_master_cylinder_bore_m,
@@ -30,17 +30,17 @@ class BrakeConfig:
 
         # brakes off
         self.bps_percent = 0.0
-        self.regen_torque_Nm = 0.0
+        self.regen_torques_Nm = [0.0] * 4
         self.front_pressure_Pa = 0.0
         self.rear_pressure_Pa = 0.0
 
     # call every sim step with the brake pedal
-    # regen_torque_Nm: braking torque the motors are already putting on each wheel (>= 0, per wheel).
-    # The pedal is the total the driver asked for, so the friction brakes only make up the rest (blended braking).
-    # The line pressure is still the full pedal pressure (that's what the pressure sensor reads)
-    def update(self, bps_percent, regen_torque_Nm=0.0):
+    # regen_torques_Nm: braking torque each wheel's motor is already putting on it (>= 0), FL, FR, RL, RR.
+    # The pedal is the total the driver asked for, so each friction brake only makes up the rest (blended braking).
+    # The line pressure is still the full pedal pressure (that's what the sensor reads)
+    def update(self, bps_percent, regen_torques_Nm=(0.0, 0.0, 0.0, 0.0)):
         self.bps_percent = max(0.0, min(bps_percent, 100.0))
-        self.regen_torque_Nm = max(0.0, regen_torque_Nm)
+        self.regen_torques_Nm = [max(0.0, torque_Nm) for torque_Nm in regen_torques_Nm]
         push_rod_force_N = self.bps_percent / 100 * self.max_pedal_force_N * self.pedal_ratio
         self.front_pressure_Pa = push_rod_force_N * self.front_bias / self.front_master_cylinder_area_m2
         self.rear_pressure_Pa = push_rod_force_N * (1 - self.front_bias) / self.rear_master_cylinder_area_m2
@@ -52,12 +52,12 @@ class BrakeConfig:
     def getRearRequestedTorque_Nm(self):
         return 2 * self.pad_mu * self.rear_pressure_Pa * self.rear_piston_area_m2 * self.rear_rotor_radius_m
 
-    # what the friction brakes still have to hold, per wheel: the request minus what regen already provides
-    def getFrontWheelTorque_Nm(self):
-        return max(0.0, self.getFrontRequestedTorque_Nm() - self.regen_torque_Nm)
-
-    def getRearWheelTorque_Nm(self):
-        return max(0.0, self.getRearRequestedTorque_Nm() - self.regen_torque_Nm)
+    # what each friction brake still has to hold, FL, FR, RL, RR: its axle's request minus what that wheel's regen
+    # already provides
+    def getWheelTorques_Nm(self):
+        front_Nm, rear_Nm = self.getFrontRequestedTorque_Nm(), self.getRearRequestedTorque_Nm()
+        return [max(0.0, requested_Nm - regen_Nm)
+                for requested_Nm, regen_Nm in zip((front_Nm, front_Nm, rear_Nm, rear_Nm), self.regen_torques_Nm)]
 
     # same as the log's Brake Pres Front / Brake Pres Rear (but in Pa)
     def getFrontPressure_Pa(self):

@@ -242,4 +242,5 @@ class PacejkaR20TireConfig:
         return float(self.peak_longitudinal(Fz_N))
 
     def isAtGripLimit(self):
-        return self.normalized_slip >= 1.0 - 1e-9
+        # bool() so it's not a numpy.bool_
+        return bool(self.normalized_slip >= 1.0 - 1e-9)

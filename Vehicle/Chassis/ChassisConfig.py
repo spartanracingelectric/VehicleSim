@@ -18,6 +18,7 @@ class ChassisConfig:
         rear_weight_fraction, wheel_inertia_kgm2, min_slip_speed_mps=1.0,
         steering=None, track_front_m=1.2, track_rear_m=1.2,
         roll_stiffness_front_fraction=0.5, suspension_model: SuspensionModel = None,
+        yaw_inertia_kgm2=None,
     ):
         if not 0 <= rear_weight_fraction <= 1:
             raise ValueError(f"rear_weight_fraction must be between 0 and 1, got {rear_weight_fraction}")
@@ -41,6 +42,8 @@ class ChassisConfig:
         self.track_front_m = track_front_m
         self.track_rear_m = track_rear_m
         self.roll_stiffness_front_fraction = roll_stiffness_front_fraction
+        # yaw inertia about the cg. None = m*(a^2 + b^2), way too high (~313 vs ~115 kg m^2 for SR18)
+        self.yaw_inertia_kgm2 = yaw_inertia_kgm2
         self.wheels_per_axle = 2
         self.steering = steering if steering is not None else SteeringConfig(wheelbase_m, track_front_m)
         self.suspension_model = suspension_model
@@ -121,10 +124,7 @@ class ChassisConfig:
             yaw_moment_Nm += x_m * (fx * math.sin(steer) + fy * math.cos(steer))
             yaw_moment_Nm -= y_m * (fx * math.cos(steer) - fy * math.sin(steer))
 
-        yaw_inertia_kgm2 = mass_kg * (
-            (self.rear_weight_fraction * self.wheelbase_m) ** 2
-            + ((1 - self.rear_weight_fraction) * self.wheelbase_m) ** 2
-        )
+        yaw_inertia_kgm2 = self.getYawInertia_kgm2(mass_kg)
         resistance_N = self.get_drag_force_N() + self.get_rolling_resistance_N(weight_N)
         self.acceleration_mps2 = (force_x_body_N - resistance_N) / mass_kg
         self.lateral_acceleration_mps2 = force_y_body_N / mass_kg
@@ -143,6 +143,7 @@ class ChassisConfig:
         self.distance_m += self.speed_mps * dt_s
 
     def update_tire_loads(self, weight_N, mass_kg):
+        # longitudinal_N is per axle (so /2 per wheel), the lateral terms are already per wheel
         longitudinal_N = mass_kg * self.acceleration_mps2 * self.cg_height_m / self.wheelbase_m
         lateral_N = mass_kg * self.lateral_acceleration_mps2 * self.cg_height_m
         front_lateral_N = lateral_N * self.roll_stiffness_front_fraction / self.track_front_m
@@ -150,10 +151,10 @@ class ChassisConfig:
         front_static_N = weight_N * (1 - self.rear_weight_fraction) / 2
         rear_static_N = weight_N * self.rear_weight_fraction / 2
         self.tire_load_N = [
-            max(0.0, front_static_N - longitudinal_N / 2 - front_lateral_N / 2),
-            max(0.0, front_static_N - longitudinal_N / 2 + front_lateral_N / 2),
-            max(0.0, rear_static_N + longitudinal_N / 2 - rear_lateral_N / 2),
-            max(0.0, rear_static_N + longitudinal_N / 2 + rear_lateral_N / 2),
+            max(0.0, front_static_N - longitudinal_N / 2 - front_lateral_N),
+            max(0.0, front_static_N - longitudinal_N / 2 + front_lateral_N),
+            max(0.0, rear_static_N + longitudinal_N / 2 - rear_lateral_N),
+            max(0.0, rear_static_N + longitudinal_N / 2 + rear_lateral_N),
         ]
 
     def update_wheel(self, i, tire, wheel_velocity_x, reference_speed, drive_torque_Nm,
@@ -171,6 +172,14 @@ class ChassisConfig:
         self.tire_force_y_N[i] = force_y
         self.wheel_limited[i] = bool(tire.isAtGripLimit())
         self.traction_limited = self.traction_limited or self.wheel_limited[i]
+
+    def getYawInertia_kgm2(self, mass_kg):
+        if self.yaw_inertia_kgm2 is not None:
+            return self.yaw_inertia_kgm2
+        return mass_kg * (
+            (self.rear_weight_fraction * self.wheelbase_m) ** 2
+            + ((1 - self.rear_weight_fraction) * self.wheelbase_m) ** 2
+        )
 
     def _suspension_loads(self, dt_s):
         loads = list(self.suspension_model.step(dt_s))

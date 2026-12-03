@@ -68,13 +68,13 @@ class VehicleConfig:
             current_request_A = self.vcu.update(apps_percent, control_period_s)
         currents = self._corner_requests(current_request_A) if current_request_A is not None else None
         torques = self._corner_requests(torque_request_Nm) if torque_request_Nm is not None else None
-        motor_speed_radps = self.getMotorSpeed_radps()
+        motor_speeds_radps = self.getMotorSpeeds_radps()
 
         # a bms shutdown from an earlier period keeps the contactors open
         if self.bms.isShutdown():
-            self.updateContactorsOpen(motor_speed_radps)
+            self.updateContactorsOpen(motor_speeds_radps)
         else:
-            self.updateDriving(torques, motor_speed_radps, dt_s, currents)
+            self.updateDriving(torques, motor_speeds_radps, dt_s, currents)
 
         # bms reads the pack once per its own sample period (bms.sample_period_s, 50 ms), not every tick:
         # voltage/temperature faults latch a shutdown, overpower is only flagged
@@ -99,7 +99,7 @@ class VehicleConfig:
                         bps_percent=bps_percent, steering_angle_rad=steering_angle_rad)
         return self.torque_feedback_Nm
 
-    def updateDriving(self, torque_request_Nm, motor_speed_radps, dt_s, current_request_A=None):
+    def updateDriving(self, torque_request_Nm, motor_speeds_radps, dt_s, current_request_A=None):
         control_period_s = self.getControlPeriod_s()
         steps_per_control_period = round(control_period_s / dt_s)
         if steps_per_control_period < 1:
@@ -111,6 +111,7 @@ class VehicleConfig:
         pack_current_A = 0.0
 
         for i in range(self.num_motors):
+            motor_speed_radps = motor_speeds_radps[i]
             self.motors[i].set_wm(motor_speed_radps)
             request_A = (current_request_A[i] if current_request_A is not None else
                          self.motors[i].find_iq_desired(torque_request_Nm[i]))
@@ -142,10 +143,10 @@ class VehicleConfig:
         self.battery.update(pack_current_A, control_period_s)
 
     # contactors open: no dc bus, so the inverters can't drive any current and the motors just spin with the car
-    def updateContactorsOpen(self, motor_speed_radps):
+    def updateContactorsOpen(self, motor_speeds_radps):
         control_period_s = self.getControlPeriod_s()
         for i in range(self.num_motors):
-            self.motors[i].turnOff(control_period_s, wm=motor_speed_radps)
+            self.motors[i].turnOff(control_period_s, wm=motor_speeds_radps[i])
             self.inverters[i].turnOff()
 
             self.torque_feedback_Nm[i] = 0.0
@@ -180,10 +181,14 @@ class VehicleConfig:
         return self.vehicle_mass_kg + self.battery.mass_kg
 
     # motors turn gear_ratio times faster than the wheels (which can slip now, so not the car's speed)
-    # every motor spins at the front and rear wheels' average for now
-    # TODO: each motor at its own wheel's speed
+    # each motor at its own wheel's speed (the average let one spinning wheel kill torque on all four)
+    def getMotorSpeeds_radps(self):
+        return [speed * self.gear_ratio
+                for speed in self.chassis.getWheelSpeeds_radps(self.tire.radius_m)]
+
+    # average of the four, for logging
     def getMotorSpeed_radps(self):
-        return self.chassis.getWheelSpeed_radps(self.tire.radius_m) * self.gear_ratio
+        return sum(self.getMotorSpeeds_radps()) / self.num_motors
 
     # one update covers one inverter current-control period
     # assuming control period is same for all inverters, so it uses first inverter

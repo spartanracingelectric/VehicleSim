@@ -14,12 +14,13 @@ Choose the model by the behavior you need:
 
 | Constructor | Simulates | Current limitation |
 |---|---|---|
-| `create_sr18()` | Four independent AMK/VESC electrical drives, battery/BMS, thermal states, longitudinal chassis and brakes | Chassis averages drive torques; no differential-drive yaw |
-| `create_skidpad()` | Planar motion, four wheel speeds/torques, tire forces, load transfer, aero and steering | Electrical drives and battery are not coupled to it yet |
+| `create_sr18()` | Four independent AMK/VESC electrical drives, battery/BMS, thermal states, brakes, and the four-wheel planar chassis (each motor drives its own wheel) | Chassis uses the electrical car's own numbers (mass, CG, Dugoff tire, no downforce), not yet the planar car's |
+| `create_skidpad()` | Planar motion, four wheel speeds/torques, tire forces, load transfer, aero and steering | Torque inputs only: no electrical drives, battery or brakes |
 
-These are explicit fidelity choices. Full VCU TV SIL still requires their
-coupling and the actual SRE-VCU adapter. Do not use the electrical model alone
-to claim torque-vectoring yaw performance.
+Both cars use the same chassis equations (`Vehicle/Chassis/chassisFunctions.py`).
+Their parameter sets still differ, so reconcile them before comparing yaw or
+torque-vectoring results between the two. Full VCU SIL also needs the SRE-VCU
+adapter updated to this API.
 
 ## Install and verify
 

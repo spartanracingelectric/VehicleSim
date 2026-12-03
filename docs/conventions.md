@@ -21,8 +21,11 @@ an old pattern just because the neighboring file uses it.
 | A part's class | `<part>Functions.py` in the part's folder | `Motor/motorFunctions.py`, `Inverter/inverterFunctions.py` |
 | A config | the product's name, camelCase, in `Configs/` | `Motor/Configs/amkDd5.py`, `Inverter/Configs/vescSrInverter.py` |
 
+Every name in use now, with its meaning and SR18 value, is listed in
+[parameter_names.md](parameter_names.md), with a column for proposed new names.
+
 File names are the one place that is not snake_case. The car itself keeps
-`Vehicle/VehicleConfig.py` (class `VehicleConfig`), since `Vehicle.Vehicle.Vehicle`
+class `VehicleConfig` (in `Vehicle/VehicleFunctions.py`), since `Vehicle.Vehicle.Vehicle`
 reads badly. Renaming the existing
 package folders (`Vehicle/Motor/`, ...) is out of scope here; it changes every
 import and is decided separately.
@@ -177,7 +180,7 @@ at the end of the step, `motor.average_q_current_A` its average over the step
 (what the inverter's current sensors read). This keeps every output on the part that produces it: motor
 copper loss on the motor, inverter loss on the inverter, pack heat on the
 battery. The car only owns quantities that are about the whole car
-(`wheel_torque_Nm`, `mass_kg`).
+(`mass_kg`, `driveline_inertia_kgm2`).
 
 Further rules:
 
@@ -287,15 +290,26 @@ suite passing after each commit.
    38 µs period later, as on the VESC. Otherwise the results match the old code
    to about 1e-14 Nm, shifted by that one period.
 2. **Battery and BMS.**
-3. **Brakes, VCU, longitudinal chassis, tires** (adds the `Tire` protocol and
-   fixes `PacejkaR20TireConfig.calculateForces` not accepting `dt_s`).
+3. **Brakes, VCU, chassis, tires** (adds the `Tire` protocol and fixes
+   `PacejkaR20TireConfig.calculateForces` not accepting `dt_s`).
+   Chassis done: `ChassisConfig` (two axles) is replaced by `Chassis` in
+   `Vehicle/Chassis/chassisFunctions.py`, a stateful class with `reset()` and
+   `step()` on the four-wheel planar equations, built by
+   `Chassis/Configs/sr18Chassis.py`. The brakes take regen per wheel
+   (`update(bps, regen_torques_Nm=[4])`, `getWheelTorques_Nm()`); the rest of
+   the brake migration is still to do.
+   Results: identical to the old chassis while no wheel spins (30% throttle
+   matches exactly). Under wheelspin each motor now turns at its own wheel's
+   speed instead of the front/rear average: at the same mass the 75 m accel
+   went from 4.38 s to 3.97 s and peak pack power from 157 kW to 117 kW.
+   Separately, the pack mass became 63.5 kg (140 lb, was 50.8 kg).
 4. **The electrical car.** Done ahead of steps 2 and 3: `VehicleConfig` keeps
-   its name (in `Vehicle/VehicleConfig.py`). One `step(*, dt_s, ...)` replaces
+   its class name (the file is `Vehicle/VehicleFunctions.py`). One `step(*, dt_s, ...)` replaces
    `update()` and `advance()` (any whole number of control periods), the
    car-level getters became attributes computed once or methods, and per-motor
-   values are read from the parts. It still calls the battery, BMS, brakes and chassis through their old
-   methods until those parts migrate; their `reset()` is added then. No behavior
-   change.
+   values are read from the parts. It still calls the battery, BMS and brakes through their old methods until
+   those parts migrate; their `reset()` is added then. No behavior change from
+   this step (the chassis swap in step 3 does change results, see there).
 5. **The planar car**, steering, aero, driver, rear TV and the simulation
    runners.
 
@@ -323,7 +337,7 @@ it, rather than keeping long-lived aliases here.
 | `TractiveBatteryPack` | `Battery` (`Cell` stays) |
 | `BMSConfig` | `BMS`; `BMSModel` folds into it |
 | `BrakeConfig` | `Brakes` |
-| `ChassisConfig` | `LongitudinalChassis` |
+| `ChassisConfig` (`ChassisConfig.py`), `chassis1` | `Chassis` (`chassisFunctions.py`), `sr18_chassis(...)` (`sr18Chassis.py`) ✓ |
 | `TireConfig` | `DugoffTire` |
 | `MagicFormulaTireConfig` | `MagicFormulaTire` |
 | `PacejkaR20TireConfig` | `PacejkaR20Tire` |
@@ -332,8 +346,10 @@ it, rather than keeping long-lived aliases here.
 | `TorqueLimitConfig` | `TorqueLimits` |
 | `AeroConfig`, `SteeringConfig` | `Aero`, `Steering` |
 | `SkidPadDriverConfig` | `SkidpadDriver` |
-| `VehicleConfig` (`VehicleConfig.py`) | keeps its name ✓ |
-| `SkidPadConfig` + `PlanarChassis.derivatives` | `PlanarCar` |
+| `VehicleConfig` (`VehicleConfig.py`) | class keeps its name, file is `VehicleFunctions.py` ✓ |
+| `Vehicle/MainConfigs/` (the car factories) | `Vehicle/VehicleConfigs/` ✓ |
+| `SkidPadConfig` (the chassis parameters) | parameters of `Chassis` (`chassisFunctions.py`); the skidpad car is a `Chassis` too ✓ |
+| `SkidPadConfig.getStartStateOnCircle`, `limits` | `start_state_on_circle(chassis, ...)` and `limits=` in the skidpad runners ✓ |
 | `update(...)`, `updateCurrentControl(...)` | `step(..., dt_s)` (✓ car, motor, inverter) |
 | `car.update(apps, ...)`, `car.advance(duration_s, ...)` | `car.step(dt_s=..., apps_percent=..., ...)` ✓ |
 | `car.getMotorSpeed_radps()`, `getControlPeriod_s()`, `getMass_kg()`, `getDrivelineInertia_kgm2()`, `getWheelCount()` | `motor_speed_radps()`, and attributes `control_period_s`, `mass_kg`, `driveline_inertia_kgm2`, `wheel_count` ✓ |

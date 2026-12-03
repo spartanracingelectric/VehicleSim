@@ -2,7 +2,7 @@
 
 The public model constructors are `Vehicle.create_sr18()` and
 `Vehicle.create_skidpad()`. They build independent state from explicit configs.
-`create_sr18()` returns a `VehicleConfig` (`Vehicle/VehicleConfig.py`); there is no
+`create_sr18()` returns a `VehicleConfig` (`Vehicle/VehicleFunctions.py`); there is no
 shared `SR18` object any more. The older `SR18_skidpad` object remains for
 existing callers until the planar car's migration, but new runs should use
 factories.
@@ -25,9 +25,14 @@ samples a period's currents at its end and sets the next period's voltages, so a
 command reaches the motor one period (38 µs) later, as on the VESC. The stand-in
 pedal controller is bypassed when external commands are supplied.
 
-The longitudinal chassis still averages motor torques and uses a common motor
-speed. It supports longitudinal slip, hydraulic brake/regen blending and an
-experimental lateral extension, but it is not the four-corner planar plant.
+The chassis (`Vehicle/Chassis/chassisFunctions.py`, built by
+`Chassis/Configs/sr18Chassis.py`) is the four-corner planar plant: each motor
+drives its own wheel and turns at that wheel's speed, so different corner
+commands make yaw. It adds per-wheel friction brakes blended with each wheel's
+regen, and steps with one explicit Euler step per 38 µs period. Its numbers are
+the electrical car's (337.6 kg: 204.1 car + 63.5 pack + 70 driver; 50.9% rear, Dugoff tire, drag 1.2 m², no
+downforce), with track widths, yaw inertia and the left/right load split taken
+from the planar car.
 
 ## Planar model
 
@@ -36,14 +41,18 @@ rotational states, longitudinal/lateral body velocity, yaw, heading and X/Y.
 It includes tire forces, quasi-static load transfer, aero and Ackermann steering.
 `Vehicle.Simulation.skidpad.runSkidpad` is the packaged research runner.
 
-This plant does not contain the detailed electrical drives or battery model.
-Its Python rear-TV controller is a research comparison, not the actual VCU.
-An external controller adapter and electrical-to-planar coupling remain open.
+The skidpad car runs the same equations with RK4 at 0.5 ms and wheel torques
+as inputs, without the electrical drives, battery or brakes; the electrical car
+above couples those to the same plant. Its Python rear-TV controller is a
+research comparison, not the actual VCU. The two cars' parameter sets still
+differ (277.6 kg, R20 tire and aero here), and the SRE-VCU adapter is open.
 
 ## Selected implementations
 
 - Electrical car: `Vehicle.Tire.TireConfig` Dugoff tire and `vesc_sr_inverter`.
 - Planar car: explicitly selected R20 Pacejka tire and planar chassis.
+- Both cars: chassis equations in `Vehicle.Chassis.chassisFunctions`; the
+  electrical car wraps them in the stateful `Chassis` class.
 - Steering: one implementation in `Vehicle.Steering.SteeringConfig`; the older
   chassis import is only a compatibility alias.
 - BMS: `BMSConfig` provides sampled, latched protection for the electrical car;

@@ -4,6 +4,16 @@ def main():
     gps_data = read_gps_data("autoX1.csv")
     xy_points = gps_to_xy(gps_data)
     curvatures = calculate_curvatures(xy_points)
+    distances = calculate_segment_distances(xy_points) # distances between each point (list length: points-1)
+    speed_limits = calculate_cornering_speed_limits(curvatures) # max speeds at each point individually
+    speeds = simulate_speed(distances, speed_limits) # can add max acceleration and braking in parameters, limits speed based on acceleration and braking
+    lap_time = calculate_lap_time(speeds, distances) 
+
+    print(f"Lap time: {lap_time:.2f} seconds")
+    print(f"Lap time: {lap_time / 60:.2f} minutes")
+
+
+
 
 def read_gps_data(file_path):
     pass
@@ -158,6 +168,29 @@ def simulate_speed(
             speeds[i] = min(speeds[i], possible_current_speed)
 
     return speeds
+
+def calculate_lap_time(speeds, distances):
+    # calculates the average speed between each of the points and using distance finds the time between each of the points. 
+    # Then adds the times between each point to total time. Total time = lap time.
+
+    total_time = 0.0
+
+    for i, segment_distance in enumerate(distances):
+        start_speed = speeds[i]
+        end_speed = speeds[i + 1]
+
+        average_speed = (start_speed + end_speed) / 2 # average speed between 2 points
+
+        if average_speed <= 0:
+            raise ValueError(
+                "Vehicle speed must be greater than zero."
+            )
+
+        segment_time = segment_distance / average_speed
+        total_time += segment_time
+
+    return total_time
+
 
 if __name__ == "__main__":
     main()

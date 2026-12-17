@@ -77,6 +77,87 @@ def distance(point1, point2):
 
     return math.sqrt(dx**2 + dy**2)
 
+def calculate_segment_distances(xy_points):
+    """ 
+    Returns list of distances between two consecutive track points 
+    for each of the points
+    """
+    distances = []
+
+    for i in range(len(xy_points) - 1):
+        distances.append(
+            distance(xy_points[i], xy_points[i + 1])
+        )
+
+    return distances
+
+
+def calculate_cornering_speed_limits(curvatures, friction_coefficient=1.5, maximum_vehicle_speed=40.0):
+    """
+    Returns the maximum allowable speed at each point in m/s.
+    """
+
+    gravity = 9.81
+
+    # Maximum sideways acceleration the tires can produce
+    maximum_lateral_acceleration = friction_coefficient * gravity
+
+    speed_limits = []
+
+    for curvature in curvatures:
+        if abs(curvature) < 1e-8:
+            # Straight section
+            speed_limit = maximum_vehicle_speed
+        else:
+            # vcorner = sqrt(a_lateral / curvature)
+            speed_limit = math.sqrt(maximum_lateral_acceleration / abs(curvature))
+
+            # Do not exceed the car's maximum speed
+            speed_limit = min(speed_limit, maximum_vehicle_speed)
+
+        speed_limits.append(speed_limit)
+
+    return speed_limits
+
+def simulate_speed(
+    distances,
+    cornering_speed_limits,
+    maximum_acceleration=3.0,
+    maximum_braking=8.0,
+    iterations=3
+):
+    """
+    Returns the actual simulated speed at every track point.
+    """
+
+    # Start by assuming the car can immediately reach
+    # every cornering speed limit
+    speeds = cornering_speed_limits.copy()
+
+    for _ in range(iterations):
+
+        # Forward pass: limit acceleration
+        for i in range(len(distances)):
+            current_speed = speeds[i]
+
+            # velocity physics equation: vf = √(vi^2 +2a∆s)
+            possible_next_speed = math.sqrt(current_speed ** 2 + 2 * maximum_acceleration * distances[i])
+
+            # The next point cannot exceed either:
+            # 1. the acceleration limit
+            # 2. the cornering limit
+            speeds[i + 1] = min(speeds[i + 1], possible_next_speed)
+
+        # Backward pass: limit braking
+        # for ( int i = arr.length-1 ; i >=0; i--)
+        for i in range(len(distances) - 1, -1, -1):
+            next_speed = speeds[i + 1]
+
+            possible_current_speed = math.sqrt(next_speed ** 2 + 2 * maximum_braking * distances[i])
+
+            speeds[i] = min(speeds[i], possible_current_speed)
+
+    return speeds
 
 if __name__ == "__main__":
     main()

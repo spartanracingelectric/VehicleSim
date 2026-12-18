@@ -1,7 +1,9 @@
 import math
+import csv
+import pandas as pd
 
 def main():
-    gps_data = read_gps_data("autoX1.csv")
+    gps_data = read_gps_data("tests/laptime_sim/autoX1.csv")
     xy_points = gps_to_xy(gps_data)
     curvatures = calculate_curvatures(xy_points)
     distances = calculate_segment_distances(xy_points) # distances between each point (list length: points-1)
@@ -11,12 +13,55 @@ def main():
 
     print(f"Lap time: {lap_time:.2f} seconds")
     print(f"Lap time: {lap_time / 60:.2f} minutes")
+    print(f"Number of GPS rows: {len(gps_data)}") # verify the number of rows ("Number of GPS rows: 19401")
+    print("Verify the first 5 GPS coordinate rows:") 
+    for row_number, coordinate in enumerate(gps_data[:5], start=1):
+        print(f"Row {row_number}: {coordinate}")
 
 
 
 
 def read_gps_data(file_path):
-    pass
+    """
+    Returns a list of paired coordinates [(latitude, longitude), (latitude, longitude), ...]
+    """
+    
+    # find the header row
+    # the csv_file is the object created 
+    with open(file_path, mode="r", newline="") as csv_file:
+
+        # the csv reader object
+        reader = csv.reader(csv_file)
+    
+        # count the row number starting from 0
+        for row_number, row in enumerate(reader):
+
+            # normalize data by removing whitespace from each column name.  
+            columns = {value.strip() for value in row}
+            
+            # every item in set must be in that row
+            if {"Time", "GPS Latitude", "GPS Longitude"}.issubset(columns):
+                header_row = row_number
+                break # found the header row
+        else:
+            raise ValueError("GPS header was not found")
+    
+    # read the remaining rows into a data frame(table)
+    df = pd.read_csv(file_path, sep=",", skiprows=header_row, usecols=["GPS Latitude", "GPS Longitude"])
+
+    # convert coordinates from strings to numbers using to_numeric (float 64, whole numbers are int 64)
+    # coerce turns anything that is not a number into NaN
+    df["GPS Latitude"] = pd.to_numeric(df["GPS Latitude"], errors="coerce")
+    df["GPS Longitude"] = pd.to_numeric(df["GPS Longitude"], errors="coerce")
+
+    # remove rows that have no coordinates (have values that are NaN)
+    df = df.dropna(subset=["GPS Latitude", "GPS Longitude"]).copy()
+
+    # combine the latitude and longitude lists and store as a paired list
+    gps_coordinates = list(zip(df["GPS Latitude"], df["GPS Longitude"]))
+
+    return gps_coordinates
+    
 
 def gps_to_xy(gps_points):
     # use the first point as the origin (0, 0)

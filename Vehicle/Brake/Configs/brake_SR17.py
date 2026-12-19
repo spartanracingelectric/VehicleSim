@@ -12,9 +12,9 @@ def brake_SR17(**overrides):
         front_master_cylinder_bore_m=0.0158,   
         rear_master_cylinder_bore_m=0.0254,    
         front_caliper_piston_diameter_m=0.03175,
-        front_caliper_pistons_per_side=1,   # CHECK     
+        front_caliper_pistons_per_side=2,      
         rear_caliper_piston_diameter_m=0.03175,
-        rear_caliper_pistons_per_side=1,    # CHECK  
+        rear_caliper_pistons_per_side=2,   
         pad_mu=0.5,
         front_rotor_radius_m=0.081788,          
         rear_rotor_radius_m=0.081788,

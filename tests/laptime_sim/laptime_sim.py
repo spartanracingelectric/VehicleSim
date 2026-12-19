@@ -1,24 +1,31 @@
 import math
 import csv
+import statistics
+import numpy as np
 import pandas as pd
 
 def main():
     gps_data = read_gps_data("tests/laptime_sim/autoX1.csv")
     xy_points = gps_to_xy(gps_data)
-    curvatures = calculate_curvatures(xy_points)
-    distances = calculate_segment_distances(xy_points) # distances between each point (list length: points-1)
+
+    cleaned_xy_points = clean_track(xy_points)
+    cleaned_distances = calculate_segment_distances(cleaned_xy_points)
+    constant_segment = statistics.median(cleaned_distances)
+    resampled_xy_points = resample_track(cleaned_xy_points, constant_segment)
+    
+    curvatures = calculate_curvatures(resampled_xy_points)
+    distances = calculate_segment_distances(resampled_xy_points) # distances between each point (list length: points-1)
     speed_limits = calculate_cornering_speed_limits(curvatures) # max speeds at each point individually
     speeds = simulate_speed(distances, speed_limits) # can add max acceleration and braking in parameters, limits speed based on acceleration and braking
     lap_time = calculate_lap_time(speeds, distances) 
 
-    print(f"Lap time: {lap_time:.2f} seconds")
-    print(f"Lap time: {lap_time / 60:.2f} minutes")
-    print(f"Number of GPS rows: {len(gps_data)}") # verify the number of rows ("Number of GPS rows: 19401")
+    # test read_gps_data()
     print("Verify the first 5 GPS coordinate rows:") 
     for row_number, coordinate in enumerate(gps_data[:5], start=1):
         print(f"Row {row_number}: {coordinate}")
 
-
+    print(f"Lap time: {lap_time:.2f} seconds")
+    print(f"Lap time: {lap_time / 60:.2f} minutes")
 
 
 def read_gps_data(file_path):
@@ -81,6 +88,64 @@ def gps_to_xy(gps_points):
         xy_points.append([x, y])
 
     return xy_points
+
+def clean_track(xy_points):
+    """
+    Removes duplicate points, returns [(x, y), (x,y), ...]
+    """
+
+    cleaned_points = []
+
+    for x, y in xy_points:
+        current_point = (x, y)
+
+        # append the first point
+        if len(cleaned_points) == 0:
+            cleaned_points.append(current_point)
+        # calculate the distance between the last point in the list and the current point
+        # append to list if the points are different (distance is not 0)
+        elif distance(cleaned_points[-1], current_point) > 0:
+            cleaned_points.append(current_point)
+    
+    return cleaned_points
+
+def resample_track(cleaned_xy_points, constant_segment):
+    # returns a list of tuples of x,y coordinates at constant segments
+
+
+    if len(cleaned_xy_points) < 2:
+        raise ValueError("At least two points are required.")
+    
+    segment_distances = calculate_segment_distances(cleaned_xy_points)
+    segment_distances = np.asarray(segment_distances, dtype=float)
+
+    # add segment distances together and add 0.0 to the front
+    sum_distances = np.concatenate(([0.0], np.cumsum(segment_distances)))
+    total_distance = sum_distances[-1]
+    
+    if constant_segment <= 0:
+        raise ValueError("Spacing must be greater than zero.")
+
+    if total_distance <= 0:
+        return np.array([], dtype=float)
+    
+    # number of segments that fit into the total distance
+    number_of_even_segments = int(np.floor(total_distance/constant_segment))
+
+    even_distances = np.linspace(0, number_of_even_segments * constant_segment, number_of_even_segments + 1)
+
+    # ensure last distance is the total distance so that were not undercalculating
+    # the last segment might be shorter than constant_segment
+    if even_distances[-1] < total_distance:
+        even_distances = np.append(even_distances, total_distance)
+
+    # new x, y points based on the constant segments
+    points = np.asarray(cleaned_xy_points, dtype=float)
+    even_x = np.interp(even_distances, sum_distances, points[:,0])
+    even_y = np.interp(even_distances, sum_distances, points[:,1])
+
+    return list(zip(even_x, even_y))
+
 
 
 def calculate_curvatures(xy_points):
@@ -235,6 +300,8 @@ def calculate_lap_time(speeds, distances):
         total_time += segment_time
 
     return total_time
+
+
 
 
 if __name__ == "__main__":

@@ -1,0 +1,12 @@
+from Vehicle.Motor.TorqueLimitConfig import TorqueLimitConfig
+from Vehicle.VehicleConfigs.SR18 import GEAR_RATIO
+
+# AMK DD5-14-10-POW curve, per motor (from Tejas-01: LocalSim/Resources/Car_Setups/SR_18.py)
+
+amk_limits_SR17 = TorqueLimitConfig(
+    rpm_points=[0,500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000],
+    torque_points_Nm=[240, 240, 240, 240, 240, 239, 236, 233, 228, 222, 215],
+    gear_ratio=GEAR_RATIO,
+    power_limit_W=124000.0,      # FSAE accumulator power limit
+    efficiency=0.96,             # placeholder, no drivetrain losses yet
+)

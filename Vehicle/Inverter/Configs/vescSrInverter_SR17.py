@@ -16,17 +16,17 @@ def vesc_sr_inverter_SR17(motor, **overrides) -> Inverter:
     TODO: swap in what actually gets flashed
     """
     parameters = dict(
-        efficiency=0.97,    # PLACEHOLDER: replace with the real inverter's efficiency
+        efficiency=0.975,    # middle of effiency
 
         current_max_A=200, # continuous
         current_min_A=-40,
 
-        current_kp_V_per_A=0.18, # PLACEHOLDER - STILL NEED
-        current_ki_V_per_As=67.5, # PLACEHOLDER - STILL NEED
+        current_kp_V_per_A=0.18, # PLACEHOLDER - using SR18 model's values
+        current_ki_V_per_As=67.5, # PLACEHOLDER - using SR18 model's values
 
         decoupling="cross_bemf", # check this
 
-        field_weakening_current_max_A=49.5, # PLACEHOLDER - STILL NEED
+        field_weakening_current_max_A=49.5, # PLACEHOLDER - using SR18 model's values
 
         motor_d_inductance_H=motor.d_inductance_H,
         motor_q_inductance_H=motor.q_inductance_H,
